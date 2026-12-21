@@ -953,7 +953,7 @@ test('model selection: an unavailable shared pair falls back to defaults with a 
   assert.match(state.message, /not available for this location/i);
 });
 
-test('projections page: explicit load, seven-model table/chart, unit switching and axe', async t => {
+test('projections page: explicit load, three-model table/chart, cache, unit switching and axe', async t => {
   const { server, port } = await startStaticServer();
   const browser = await launchBrowser();
   t.after(async () => { await browser.close(); server.close(); });
@@ -978,25 +978,47 @@ test('projections page: explicit load, seven-model table/chart, unit switching a
   await page.waitForSelector('#projection-load-button');
   assert.equal(climateRequests.length, 0, 'projection request must wait for the explicit button');
   assert.match(await page.textContent('#projection-current-location'), /Selected location: Ottawa/);
+  assert.equal(await page.locator('input[name="projection-model"]:checked').count(), 3);
+  await page.evaluate(() => {
+    const fourth = document.querySelectorAll('input[name="projection-model"]')[3];
+    fourth.checked = true;
+    fourth.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  assert.equal(await page.locator('input[name="projection-model"]:checked').count(), 3);
+  assert.match(await page.textContent('#projection-status'), /no more than 3 models/i);
 
   await page.click('#projection-load-button');
   await page.waitForFunction(() => /median change/.test(document.getElementById('projection-headline').textContent), null, { timeout: 20000 });
   assert.equal(climateRequests.length, 2, 'one baseline and one future request only');
-  assert.equal(await page.locator('#projection-table-body tr').count(), 7);
-  assert.equal(await page.locator('#projection-chart .projection-bar-row').count(), 7);
+  assert.equal(await page.locator('#projection-table-body tr').count(), 3);
+  assert.equal(await page.locator('#projection-chart .projection-bar-row').count(), 3);
   const baselineUrl = new URL(climateRequests.find(request => request.includes('1980-12-01')));
   assert.equal(baselineUrl.searchParams.get('daily'), 'temperature_2m_mean');
-  assert.equal(baselineUrl.searchParams.get('models').split(',').length, 7);
+  assert.equal(baselineUrl.searchParams.get('models').split(',').length, 3);
   assert.equal(baselineUrl.searchParams.get('temperature_unit'), 'celsius');
-  assert.match(await page.textContent('#projection-headline'), /median change \+2\.0 °C/);
-  assert.match(await page.textContent('#projection-headline'), /range \+0\.5 °C to \+3\.5 °C across 7 models/);
+  assert.match(await page.textContent('#projection-headline'), /median change \+1\.0 °C/);
+  assert.match(await page.textContent('#projection-headline'), /range \+0\.5 °C to \+1\.5 °C across 3 models/);
   assert.match(await page.textContent('#projection-table-body'), /10\.0 °C/);
   assert.match(await page.textContent('#projection-table-body'), /\+0\.5 °C/);
   assert.equal(await page.locator('#projection-chart').getAttribute('aria-hidden'), 'true');
 
+  await page.waitForFunction(() => !document.getElementById('projection-load-button').disabled);
+  await page.click('#projection-load-button');
+  await page.waitForFunction(() => /saved climate summary/.test(document.getElementById('projection-status').textContent), null, { timeout: 5000 });
+  await page.waitForTimeout(150);
+  assert.equal(climateRequests.length, 2, 'repeat click must use the cached summary');
+
   await page.selectOption('#projection-units', 'us');
-  await page.waitForFunction(() => /\+3\.6 °F/.test(document.getElementById('projection-headline').textContent), null, { timeout: 5000 });
+  await page.waitForFunction(() => /\+1\.8 °F/.test(document.getElementById('projection-headline').textContent), null, { timeout: 5000 });
   assert.match(await page.textContent('#projection-table-body'), /50\.0 °F/);
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#projection-load-button');
+  assert.equal(climateRequests.length, 2, 'reload must not fetch before the button');
+  await page.click('#projection-load-button');
+  await page.waitForFunction(() => /median change/.test(document.getElementById('projection-headline').textContent), null, { timeout: 5000 });
+  assert.equal(climateRequests.length, 2, 'cached summary must survive reload');
+  assert.equal(await page.locator('#projection-table-body tr').count(), 3);
 
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa'])

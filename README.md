@@ -93,6 +93,8 @@ The verification contract is in
   no climate UI or live climate request is loaded by the weather page.
   The experimental [local climate projections page](projections.html) compares
   1981–2010 with 2011–2040 for one selected location after an explicit button.
+  Users choose up to three of the seven documented models to stay within the
+  free API per-minute request cost.
   It is not a weather forecast and does not label global warming levels.
 
 Risky Weather is not fully WCAG 2.2 AA compliant. See

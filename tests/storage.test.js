@@ -143,6 +143,7 @@ test('clearAll removes new and legacy keys', () => {
   localStorage.setItem('history_v6', '[]');
   localStorage.setItem('scoreboard_v6', '{}');
   localStorage.setItem('riskyWeather:rssCache', '{}');
+  localStorage.setItem('climate_projection_cache_v1', '{}');
   localStorage.setItem('someOtherApp:key', 'keep');
   Storage.saveLocation(45, -75, 'Ottawa');
   Storage.clearAll();
@@ -151,6 +152,7 @@ test('clearAll removes new and legacy keys', () => {
   assert.equal(localStorage.getItem('scoreboard_v6'), null);
   assert.equal(localStorage.getItem('user_loc_v6'), null);
   assert.equal(localStorage.getItem('riskyWeather:rssCache'), null);
+  assert.equal(localStorage.getItem('climate_projection_cache_v1'), null);
   assert.equal(localStorage.getItem('someOtherApp:key'), 'keep');
 });
 

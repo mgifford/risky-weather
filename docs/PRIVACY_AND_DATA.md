@@ -53,7 +53,7 @@ location selection), `history_v7` (normalized forecast snapshots),
 `verifications_v7` (verification results), `migration_v7`, `forecast_cache_v1` (last successful forecast/current response
 per location, with its retrieval time), the old data keys retained as legacy
 (`history_v6`, `scoreboard_v6`, `last_scored_date_v6`), `app_language`,
-`preferred-theme`, `app_units`, and optional RSS/CAT caches under the `riskyWeather:`
+`preferred-theme`, `app_units`, `climate_projection_cache_v1`, and optional RSS/CAT caches under the `riskyWeather:`
 prefix. No analytics identifiers are stored.
 
 Retention: at most 31 collection dates per location and no more than 180 days

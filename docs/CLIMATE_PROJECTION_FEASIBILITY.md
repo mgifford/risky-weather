@@ -256,19 +256,22 @@ no-fetch-on-validation guarantee.
 
 `projections.html` is the first accessible projection surface. It accepts a
 shared location or reads the remembered location, offers an explicit city
-search and example location, and only requests climate data after the user
-presses "Show climate projection". It shows a qualified median/range headline,
+search and example location, lets the user choose at most three of the seven
+provider-listed models, and only requests climate data after the user presses
+"Show climate projection". It shows a qualified median/range headline,
 a bar chart with the same values in a linked table, daily coverage for both
 periods, the model count, units and the reviewed limitations. The chart is
 `aria-hidden` because the table is its equivalent. The page supports French
 and English, the app's unit preference, theme, 320px reflow, focus and live
 status; no initial forecast request or climate request occurs on load.
 
-The page still shows all its known limits: no summary cache, no global warming
-level or scenario labelling, no probability claim and no user-editable custom
-periods. Tests cover explicit loading, both climate requests, all seven model
-rows, chart/table equivalence and unit switching. The default weather page only
-adds a link to this page.
+The page still shows its known limits: no global warming level or scenario
+labelling, no probability claim and no user-editable custom periods. The
+measured request budget is in docs/PROVIDER_CONTRACT.md. A 30-day local summary
+cache covers repeat clicks and reloads, and reset clears it. Tests cover
+explicit loading, both climate requests, the three default model rows,
+chart/table equivalence, unit switching, cache reuse and an axe scan. The
+default weather page only adds a link to this page.
 
 ## Sources
 

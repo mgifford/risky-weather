@@ -12,6 +12,47 @@ const ClimatePage = (() => {
 
     const $ = id => document.getElementById(id);
     const t = (key, ...args) => I18n.t(key, ...args);
+    const CACHE_KEY = 'climate_projection_cache_v1';
+    const CACHE_SCHEMA = 1;
+    const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+    const CACHE_LIMIT = 4;
+    const MODEL_LIMIT = 3;
+
+    function cacheKey(selection, metricKey, modelIds) {
+        return ['open-meteo-climate-highresmip', ClimateProjections.VERSION,
+            modelIds.slice().sort().join(','), selection.lat.toFixed(2), selection.lon.toFixed(2),
+            ClimateProjections.BASELINE.startYear, ClimateProjections.BASELINE.endYear,
+            ClimateProjections.FUTURE.startYear, ClimateProjections.FUTURE.endYear, metricKey].join('|');
+    }
+
+    function readCache(selection, metricKey, modelIds) {
+        try {
+            const all = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}');
+            const record = all[cacheKey(selection, metricKey, modelIds)];
+            if (!record || record.schemaVersion !== CACHE_SCHEMA || !record.savedAt || !record.result) return null;
+            if (record.result.metricKey !== metricKey) return null;
+            if (Date.now() - Date.parse(record.savedAt) > CACHE_TTL_MS) return null;
+            return record;
+        } catch (error) {
+            return null;
+        }
+    }
+
+    function writeCache(selection, metricKey, modelIds, result) {
+        try {
+            const all = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}');
+            if (!all || typeof all !== 'object' || Array.isArray(all)) throw new Error('Invalid cache');
+            all[cacheKey(selection, metricKey, modelIds)] = {
+                schemaVersion: CACHE_SCHEMA, dataset: 'open-meteo-climate-highresmip',
+                savedAt: new Date().toISOString(), result
+            };
+            const entries = Object.entries(all).sort((a, b) => String(b[1].savedAt).localeCompare(String(a[1].savedAt)));
+            entries.slice(CACHE_LIMIT).forEach(([key]) => delete all[key]);
+            localStorage.setItem(CACHE_KEY, JSON.stringify(all));
+        } catch (error) {
+            // Storage is an optimisation only. The live summary still renders.
+        }
+    }
 
     function setStatus(message, isError = false) {
         const status = $('projection-status');
@@ -214,6 +255,46 @@ const ClimatePage = (() => {
         $('projection-results-heading').focus();
     }
 
+    function modelInputs() {
+        return Array.from(document.querySelectorAll('input[name="projection-model"]'));
+    }
+
+    function selectedModelIds() {
+        return modelInputs().filter(input => input.checked).map(input => input.value);
+    }
+
+    function buildModelChoices() {
+        const container = $('projection-models');
+        container.textContent = '';
+        ClimateAPI.MODEL_IDS.forEach((id, index) => {
+            const label = document.createElement('label');
+            label.style.display = 'inline-flex';
+            label.style.alignItems = 'center';
+            label.style.gap = '4px';
+            const input = document.createElement('input');
+            input.type = 'checkbox';
+            input.name = 'projection-model';
+            input.value = id;
+            input.id = `projection-model-${index}`;
+            input.checked = index < MODEL_LIMIT;
+            input.addEventListener('change', () => {
+                if (selectedModelIds().length > MODEL_LIMIT) {
+                    input.checked = false;
+                    setStatus(t('projection.modelsMax'), true);
+                    return;
+                }
+                lastResult = null;
+                $('projection-results').hidden = true;
+                $('projection-table-body').textContent = '';
+                setStatus('');
+            });
+            label.htmlFor = input.id;
+            label.appendChild(input);
+            label.appendChild(document.createTextNode(id));
+            container.appendChild(label);
+        });
+    }
+
     async function loadProjection() {
         if (!selection) {
             setStatus(t('projection.needLocation'), true);
@@ -222,6 +303,22 @@ const ClimatePage = (() => {
         const metricKey = $('projection-metric').value;
         const spec = ClimateProjections.METRICS[metricKey];
         if (!spec) return;
+        const modelIds = selectedModelIds();
+        if (modelIds.length === 0) {
+            setStatus(t('projection.modelsMin'), true);
+            return;
+        }
+        if (modelIds.length > MODEL_LIMIT) {
+            setStatus(t('projection.modelsMax'), true);
+            return;
+        }
+        const cached = readCache(selection, metricKey, modelIds);
+        if (cached) {
+            lastResult = cached.result;
+            renderResult(lastResult);
+            setStatus(t('projection.cached', new Date(cached.savedAt).toLocaleString()));
+            return;
+        }
         if (activeController) activeController.abort();
         activeController = new AbortController();
         const token = ++requestToken;
@@ -233,7 +330,7 @@ const ClimatePage = (() => {
         setStatus(t('projection.loading'));
         try {
             const baseRequest = {
-                lat: selection.lat, lon: selection.lon, modelIds: ClimateAPI.MODEL_IDS.slice(),
+                lat: selection.lat, lon: selection.lon, modelIds,
                 fields: [spec.field]
             };
             const baseline = await ClimateAPI.fetchWindow({
@@ -244,13 +341,22 @@ const ClimatePage = (() => {
                 ...baseRequest, startYear: ClimateProjections.FUTURE.startYear, endYear: ClimateProjections.FUTURE.endYear
             }, activeController.signal);
             if (token !== requestToken) return;
-            const comparisons = ClimateAPI.MODEL_IDS.map(modelId => ClimateProjections.comparePeriods(
+            const comparisons = modelIds.map(modelId => ClimateProjections.comparePeriods(
                 baseline.data, future.data,
                 { modelId, latitude: selection.lat, baselineWindow: ClimateProjections.BASELINE, futureWindow: ClimateProjections.FUTURE }
             ));
             const summary = ClimateProjections.summarizeChanges(comparisons);
-            lastResult = { metricKey, comparisons, summary, locationName: selection.displayName || selection.name };
+            lastResult = {
+                metricKey, comparisons, summary, locationName: selection.displayName || selection.name,
+                source: {
+                    dataset: 'open-meteo-climate-highresmip', models: modelIds.slice(),
+                    retrievedAt: baseline.meta.retrievedAt || null,
+                    providerCost: ((Number.isFinite(baseline.meta.rateLimitCost) ? baseline.meta.rateLimitCost : 0)
+                        + (Number.isFinite(future.meta.rateLimitCost) ? future.meta.rateLimitCost : 0)) || null
+                }
+            };
             renderResult(lastResult);
+            writeCache(selection, metricKey, modelIds, lastResult);
             setStatus(t('projection.ready', summary.metrics[metricKey].modelCount));
         } catch (error) {
             if (token !== requestToken) return;
@@ -287,6 +393,12 @@ const ClimatePage = (() => {
             setStatus(t('projection.example'));
         });
         $('projection-load-button').addEventListener('click', loadProjection);
+        $('projection-metric').addEventListener('change', () => {
+            lastResult = null;
+            $('projection-results').hidden = true;
+            $('projection-table-body').textContent = '';
+            setStatus('');
+        });
         $('projection-language').addEventListener('click', changeLanguage);
         $('projection-units').addEventListener('change', event => {
             Units.setPreference(event.target.value);
@@ -299,6 +411,7 @@ const ClimatePage = (() => {
         I18n.init();
         const requestedLanguage = new URLSearchParams(location.search).get('lang');
         if (requestedLanguage && I18n.getSupportedLanguages().includes(requestedLanguage)) I18n.setLanguage(requestedLanguage);
+        buildModelChoices();
         applyTranslations();
         $('projection-units').value = Units.getPreference();
         const parsed = Location.parseShareParams(location.search);
