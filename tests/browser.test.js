@@ -14,7 +14,19 @@ const path = require('node:path');
 const { chromium } = require('playwright');
 
 const ROOT = path.resolve(__dirname, '..');
+
+async function launchBrowser() {
+  // Local dev has Google Chrome; CI installs Playwright Chromium instead.
+  try {
+    return await chromium.launch({ channel: 'chrome', headless: true });
+  } catch (error) {
+    return chromium.launch({ headless: true });
+  }
+}
+
 const PREFIX = '/risky-weather/';
+
+const NO_ALERT_XML = `<feed xmlns="http://www.w3.org/2005/Atom"><title>Ottawa - Weather Alert - Environment Canada</title><updated>2026-12-21T05:00:00Z</updated><entry><title>No watches or warnings in effect, Ottawa</title><updated>2026-12-21T05:00:00Z</updated><summary type="html">No watches or warnings in effect.</summary></entry></feed>`;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -74,10 +86,11 @@ function datesFromToday(count = 7) {
   return datesFrom(today, count);
 }
 
-function forecastPayload(startDate = null) {
+function forecastPayload(startDate = null, models = 'ecmwf_ifs025,gfs_seamless') {
   const time = startDate ? datesFrom(startDate, 7) : datesFromToday(7);
-  const modelA = 'ecmwf_ifs025';
-  const modelB = 'gfs_seamless';
+  const modelIds = (models || 'ecmwf_ifs025,gfs_seamless').split(',').map(id => id.trim()).filter(Boolean);
+  const modelA = modelIds[0] || 'ecmwf_ifs025';
+  const modelB = modelIds[1] || null;
   const daily = { time };
   const base = {
     temperature_2m_max: [7, 8, 9, 8, 7, 6, 5],
@@ -91,7 +104,9 @@ function forecastPayload(startDate = null) {
   };
   for (const [field, values] of Object.entries(base)) {
     daily[`${field}_${modelA}`] = values.slice();
-    daily[`${field}_${modelB}`] = values.map((value, index) => value + (index === 3 ? 1 : 0));
+    if (modelB && modelB !== modelA) {
+      daily[`${field}_${modelB}`] = values.map((value, index) => value + (index === 3 ? 1 : 0));
+    }
   }
   return { timezone: 'Europe/London', daily };
 }
@@ -116,11 +131,15 @@ async function installRoutes(page, options = {}) {
       }
       if (params.has('models') && params.has('daily')) {
         const start = options.getForecastStart && options.getForecastStart();
-        return route.fulfill({ json: forecastPayload(start) });
+        return route.fulfill({ json: forecastPayload(start, params.get('models')) });
       }
     }
     if (host === 'geocoding-api.open-meteo.com') {
-      return route.fulfill({ json: { results: [] } });
+      const results = options.geocodeResults ? options.geocodeResults(requestUrl) : [];
+      return route.fulfill({ json: { results } });
+    }
+    if (host === 'weather.gc.ca' || host === 'meteo.gc.ca') {
+      return route.fulfill({ contentType: 'text/xml', body: NO_ALERT_XML });
     }
     if (host === 'archive-api.open-meteo.com') {
       if (options.onArchive) return options.onArchive(route, requestUrl);
@@ -139,14 +158,21 @@ async function installRoutes(page, options = {}) {
 
 test('GitHub Pages subpath: the page loads, renders forecast data, saves a v2 record, and reload is idempotent', async t => {
   const { server, port } = await startStaticServer();
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await launchBrowser();
   t.after(async () => { await browser.close(); server.close(); });
   const context = await browser.newContext({ serviceWorkers: 'block' });
   const page = await context.newPage();
   const pageErrors = [];
   const consoleErrors = [];
+  const externalRequests = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
+  page.on('request', request => {
+    try {
+      const requestUrl = new URL(request.url());
+      if (requestUrl.hostname !== '127.0.0.1') externalRequests.push(requestUrl.origin + requestUrl.pathname);
+    } catch (error) {}
+  });
   await installRoutes(page);
 
   const url = `http://127.0.0.1:${port}${PREFIX}?lat=51.5074&lon=-0.1278&blocks=education`;
@@ -188,6 +214,7 @@ test('GitHub Pages subpath: the page loads, renders forecast data, saves a v2 re
   assert.ok(initial.history[0].forecasts.modelA.days[0].precipAmount === 0);
   assert.equal(initial.verificationCount, 0);
   assert.equal(initial.scoreboardV7, null);
+  assert.equal(externalRequests.length, 3, `primary London view should make 3 provider requests, saw: ${externalRequests.join(', ')}`);
   assert.deepEqual(pageErrors, []);
   assert.deepEqual(consoleErrors, []);
 
@@ -205,7 +232,7 @@ test('GitHub Pages subpath: the page loads, renders forecast data, saves a v2 re
 
 test('DOM safety: markup-like text from geocoder, history and feeds is displayed as text, not executed', async t => {
   const { server, port } = await startStaticServer();
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await launchBrowser();
   t.after(async () => { await browser.close(); server.close(); });
   const context = await browser.newContext({ serviceWorkers: 'block' });
   const page = await context.newPage();
@@ -307,7 +334,7 @@ test('DOM safety: markup-like text from geocoder, history and feeds is displayed
   assert.match(alertStates.unsupported, /does not have an official alerts integration/i);
 
   const cache = await page.evaluate((markup) => {
-    localStorage.setItem('user_loc_v6', JSON.stringify({ city: markup, lat: 1, lon: 2, ip: markup }));
+    Storage.saveLocation({ name: markup, city: markup, lat: 1, lon: 2, source: 'manual' });
     UI.showCacheInspector();
     const content = document.getElementById('cache-content');
     return {
@@ -324,7 +351,7 @@ test('DOM safety: markup-like text from geocoder, history and feeds is displayed
 
 test('climate blocks load without errors and show labelled illustrative summaries', async t => {
   const { server, port } = await startStaticServer();
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await launchBrowser();
   t.after(async () => { await browser.close(); server.close(); });
   const context = await browser.newContext({ serviceWorkers: 'block' });
 
@@ -358,7 +385,7 @@ test('climate blocks load without errors and show labelled illustrative summarie
 
 test('mocked browser revisit: previous eligible forecast is verified once and refresh does not double-count', async t => {
   const { server, port } = await startStaticServer();
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await launchBrowser();
   t.after(async () => { await browser.close(); server.close(); });
   const context = await browser.newContext({ serviceWorkers: 'block' });
   const page = await context.newPage();
@@ -428,4 +455,90 @@ test('mocked browser revisit: previous eligible forecast is verified once and re
   assert.equal(afterRefresh.results, 1);
   assert.equal(verificationFetches.length, 1);
   assert.deepEqual(pageErrors, []);
+});
+
+test('fresh visit: no automatic IP or device lookup; manual search chooses a validated city with metadata', async t => {
+  const { server, port } = await startStaticServer();
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); server.close(); });
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await context.newPage();
+  const requestHosts = [];
+  page.on('request', request => {
+    try { requestHosts.push(new URL(request.url()).hostname); } catch (error) {}
+  });
+  await page.addInitScript(() => {
+    window.__geoRequested = 0;
+    try {
+      Object.defineProperty(navigator, 'geolocation', {
+        configurable: true,
+        value: { getCurrentPosition() { window.__geoRequested++; } }
+      });
+    } catch (error) {}
+  });
+  await installRoutes(page, {
+    geocodeResults: () => [{
+      id: 2643743, name: 'London', latitude: 51.5074, longitude: -0.1278,
+      country: 'United Kingdom', country_code: 'GB', admin1: 'England',
+      timezone: 'Europe/London'
+    }]
+  });
+
+  const base = `http://127.0.0.1:${port}${PREFIX}?blocks=education`;
+  await page.goto(base, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() =>
+    document.querySelectorAll('#forecast-list tr').length === 7 &&
+    document.getElementById('location-source').textContent.includes('Example location')
+  , null, { timeout: 15000 });
+
+  const initial = await page.evaluate(() => ({
+    location: document.getElementById('location-display').textContent,
+    source: document.getElementById('location-source').textContent,
+    geo: window.__geoRequested,
+    storedLocation: localStorage.getItem('user_loc_v6'),
+    privacy: document.getElementById('privacy-and-location')?.textContent || '',
+    notice: document.getElementById('location-notice').textContent
+  }));
+  assert.match(initial.location, /Ottawa/);
+  assert.match(initial.source, /Example location, not your location/);
+  assert.equal(initial.geo, 0);
+  assert.equal(initial.storedLocation, null, 'the example must not be saved as the user location');
+  assert.match(initial.notice, /example location, not your location/i);
+  assert.match(initial.privacy, /Nothing asks for your device location or your IP address/);
+  assert.equal(requestHosts.filter(host => host === 'ipwho.is').length, 0);
+  assert.equal(requestHosts.filter(host => host === 'geocoding-api.open-meteo.com').length, 0);
+
+  await page.fill('#city-search-input', 'London');
+  await page.waitForSelector('.city-result-item', { timeout: 15000 });
+  await page.click('.city-result-item');
+  await page.waitForFunction(() =>
+    document.getElementById('location-display').textContent === 'London, England, United Kingdom' &&
+    document.getElementById('label-model-a').textContent === 'ECMWF (Euro)' &&
+    document.querySelectorAll('#forecast-list tr').length === 7
+  , null, { timeout: 15000 });
+
+  const selected = await page.evaluate(() => {
+    const params = new URLSearchParams(location.search);
+    return {
+      source: document.getElementById('location-source').textContent,
+      stored: JSON.parse(localStorage.getItem('user_loc_v6') || 'null'),
+      params: Object.fromEntries(params.entries()),
+      geo: window.__geoRequested
+    };
+  });
+  assert.match(selected.source, /City chosen by you/);
+  assert.equal(selected.stored.name, 'London');
+  assert.equal(selected.stored.countryCode, 'GB');
+  assert.equal(selected.stored.timezone, 'Europe/London');
+  assert.equal(selected.stored.id, '2643743');
+  assert.equal(selected.stored.lat, 51.51);
+  assert.equal(selected.stored.lon, -0.13);
+  assert.equal(selected.params.place, '2643743');
+  assert.equal(selected.params.lat, '51.51');
+  assert.equal(selected.params.lon, '-0.13');
+  assert.equal(selected.params.cc, 'GB');
+  assert.equal(selected.params.tz, 'Europe/London');
+  assert.equal(selected.params.blocks, 'education');
+  assert.equal(selected.geo, 0);
+  assert.equal(requestHosts.filter(host => host === 'ipwho.is').length, 0);
 });

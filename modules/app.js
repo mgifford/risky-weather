@@ -5,155 +5,209 @@
 
 const App = (() => {
     let currentConfig = null;
+    let currentSelection = null;
+
+    let activeRequestId = 0;
+    let activeAbortController = null;
 
     /**
      * Initialize application
+     *
+     * Location precedence:
+     *   1. validated shared-link coordinates (or a city name in an old share link)
+     *   2. remembered selection
+     *   3. an explicit device-location or approximate-IP action
+     *   4. a clearly labelled example (Ottawa), with manual search available
+     *
+     * Nothing calls the IP service or browser geolocation on page load.
      */
     async function init() {
-        // Initialize internationalization using browser defaults only
         I18n.init();
-        const urlParams = Storage.getUrlParams();
-        // Ignore explicit lang overrides for now; rely on browser default
+        const parsedUrl = Location.parseShareParams(window.location.search);
+        if (parsedUrl.language) I18n.setLanguage(parsedUrl.language);
         document.getElementById('html-root').lang = I18n.getCurrentLanguage();
-        
+
         // Hide language toggle until localization is ready
         UI.updateLanguageToggle(true);
         initializeShareMenu();
-        
-        // Initialize city search
-        UI.initCitySearch((lat, lon, city) => {
-            console.log(`City selected from search: ${city} (${lat}, ${lon})`);
-            Storage.saveLocation(lat, lon, city);
-            Storage.updateUrl(lat, lon, city);
-            // Reload the page to fetch fresh weather data for the new city
-            window.location.reload();
+
+        // Manual city search works without location permission or an IP lookup.
+        UI.initCitySearch((lat, lon, cityName, cityResult) => {
+            const selection = cityResult
+                ? Location.fromGeocoderResult(cityResult) || Location.normalize({ lat, lon, name: cityName, source: 'manual' })
+                : Location.normalize({ lat, lon, name: cityName, source: 'manual' });
+            if (!selection) {
+                UI.setLocationNotice('That city result did not have valid coordinates. Please try another result.');
+                return;
+            }
+            chooseLocation(selection, { save: true, updateUrl: true });
         });
 
+        wireLocationControls();
+
         UI.setStatus(I18n.t('status.checkingHistory'));
+        const notices = parsedUrl.notices.slice();
 
-        // Load and display today's historical climate event
-        await History.loadEvents();
-        const todayEvent = History.getTodayEvent();
-        if (todayEvent) {
-            const formatted = History.formatEvent(todayEvent);
-            UI.renderHistoryEvent(formatted);
-        }
-
-        // Check URL parameters first (highest priority for sharing)
-        if (urlParams.location) {
-            let startedFromUrl = false;
-            UI.setStatus(I18n.t('status.savedLocation'));
-            const urlCity = urlParams.location.city;
-            const urlLat = urlParams.location.lat;
-            const urlLon = urlParams.location.lon;
-            console.log(`URL params detected: city=${urlCity}, lat=${urlLat}, lon=${urlLon}`);
-            // If city is present, geocode and use its coordinates; ignore mismatched lat/lon
-            try {
-                if (urlCity) {
-                    // Pass the raw city string to geocoder; it will normalize/expand province names
-                    console.log(`Geocoding city from URL: "${urlCity}"`);
-                    const results = await Geo.searchCities(urlCity);
-                    if (results && results.length) {
-                        const best = results[0];
-                        console.log(`Using geocoded city: ${best.displayName} (${best.lat}, ${best.lon})`);
-                        Storage.saveLocation(best.lat, best.lon, best.displayName, best.country);
-                        // Ensure URL is city-only for clarity
-                        Storage.updateUrl(best.lat, best.lon, best.displayName);
-                        await runApp(best.lat, best.lon, best.displayName, best.country);
-                        startedFromUrl = true;
-                    } else {
-                        console.warn('No geocode results for city. Falling back to coordinates if present.');
-                    }
-                }
-                // Fallbacks: if no city or geocoding failed but coords exist, use coords
-                if (urlLat !== null && urlLon !== null) {
-                    console.log(`Using URL coordinates: (${urlLat}, ${urlLon}) with city label: ${urlCity || 'Location'}`);
-                    Storage.saveLocation(urlLat, urlLon, urlCity || 'Location');
-                    await runApp(urlLat, urlLon, urlCity || 'Location');
-                    startedFromUrl = true;
-                }
-            } catch (e) {
-                console.warn('City geocode failed; falling back to URL coordinates:', e);
-                if (urlLat !== null && urlLon !== null) {
-                    Storage.saveLocation(urlLat, urlLon, urlCity || 'Location');
-                    await runApp(urlLat, urlLon, urlCity || 'Location');
-                    startedFromUrl = true;
-                }
+        // Local, small history file can load without delaying the forecast.
+        History.loadEvents().then(() => {
+            const todayEvent = History.getTodayEvent();
+            if (todayEvent) {
+                const formatted = History.formatEvent(todayEvent);
+                UI.renderHistoryEvent(formatted);
             }
-            // Only return if we successfully started from URL params.
-            if (startedFromUrl) return;
+        }).catch(() => {});
+
+        if (parsedUrl.selection) {
+            if (notices.length) UI.setLocationNotice(notices.join(' '));
+            await chooseLocation(parsedUrl.selection, { save: true, updateUrl: true });
+            return;
         }
 
-        // Try IP geolocation first - most reliable for VPN/real-world scenarios
-        let ipGeoData = null;
+        if (parsedUrl.cityOnly) {
+            UI.setStatus('Looking up the shared city...');
+            const results = await Geo.searchCities(parsedUrl.cityOnly);
+            const selection = results.map(Location.fromGeocoderResult).find(Boolean);
+            if (selection) {
+                selection.source = 'shared';
+                if (notices.length) UI.setLocationNotice(notices.join(' '));
+                await chooseLocation(selection, { save: true, updateUrl: true });
+                return;
+            }
+            notices.push('The city in the shared link could not be found. Choose a city or use a shared link that includes coordinates.');
+        }
+
+        const remembered = Location.fromStored(Storage.getLocation());
+        if (remembered) {
+            if (notices.length) UI.setLocationNotice(notices.join(' '));
+            await chooseLocation(remembered, { save: false, updateUrl: true });
+            return;
+        }
+
+        if (notices.length) UI.setLocationNotice(notices.join(' '));
+        await showExampleLocation('No location is chosen yet. Showing Ottawa as an example location, not your location. Search for a city, or choose an explicit location action.');
+    }
+
+    function wireLocationControls() {
+        const bind = (id, handler) => {
+            const button = document.getElementById(id);
+            if (button) button.addEventListener('click', handler);
+        };
+        bind('use-device-location-btn', () => useDeviceLocation());
+        bind('use-approx-location-btn', () => useApproximateLocation());
+        bind('forget-location-btn', () => forgetLocation());
+        bind('clear-history-btn', () => clearHistory());
+        const storageIssue = Storage.getStorageStatus ? Storage.getStorageStatus() : null;
+        if (storageIssue && !storageIssue.persistent) {
+            UI.setLocationNotice('This browser is blocking local storage. The app will work for this visit only; location and forecast history will not be remembered.');
+        }
+    }
+
+    /**
+     * One place that applies a validated selection. It saves it only when the
+     * selection came from a deliberate choice, writes a rounded share URL,
+     * then starts exactly one forecast load.
+     */
+    async function chooseLocation(input, options = {}) {
+        const selection = Location.normalize(input);
+        if (!selection) {
+            UI.setStatus('That location was not valid. Please choose a city result.');
+            return false;
+        }
+        if (options.save !== false) Storage.saveLocation(selection);
+        if (options.updateUrl !== false) Storage.updateUrl(selection, I18n.getCurrentLanguage());
+        await runApp(selection);
+        return true;
+    }
+
+    async function showExampleLocation(notice = '') {
+        const example = Location.normalize({
+            lat: Geo.DEFAULT_LAT,
+            lon: Geo.DEFAULT_LON,
+            name: 'Ottawa',
+            region: 'Ontario',
+            country: 'Canada',
+            countryCode: 'CA',
+            timezone: 'America/Toronto',
+            source: 'example'
+        });
+        if (notice) UI.setLocationNotice(notice);
+        await chooseLocation(example, { save: false, updateUrl: false });
+    }
+
+    /**
+     * Explicit user action: ask the browser for a device location. A refusal
+     * is shown and changes nothing; there is no fallback IP lookup.
+     */
+    async function useDeviceLocation() {
+        UI.setStatus('Requesting your device location...');
         try {
-            const ipResponse = await fetch('https://ipwho.is/', {
-                signal: AbortSignal.timeout(3000)
-            });
-            if (ipResponse.ok) {
-                const data = await ipResponse.json();
-                if (data.ip && data.latitude && data.longitude) {
-                    UI.setIP(data.ip);
-                    console.log(`IP detected: ${data.ip}`);
-                    ipGeoData = {
-                        lat: data.latitude,
-                        lon: data.longitude,
-                        city: data.city,
-                        country: data.country,
-                        ip: data.ip
-                    };
-                    console.log(`IP location: ${data.city} (${data.latitude}, ${data.longitude})`);
-                }
-            }
-        } catch (error) {
-            console.log('Could not fetch IP:', error.message);
-        }
-
-        const savedLocation = Storage.getLocation();
-        console.log('Saved location:', savedLocation);
-
-        if (savedLocation) {
-            UI.setStatus(I18n.t('status.savedLocation'));
-            console.log(`Using saved: ${savedLocation.city} (${savedLocation.lat}, ${savedLocation.lon})`);
-            runApp(savedLocation.lat, savedLocation.lon, savedLocation.city, savedLocation.country);
-        } else if (ipGeoData) {
-            // Prefer IP geolocation over browser geolocation (more reliable, works with VPNs)
-            UI.setStatus(I18n.t('status.ipGeolocation'));
-            console.log(`Using IP location: ${ipGeoData.city} (${ipGeoData.lat}, ${ipGeoData.lon})`);
-            Storage.saveLocation(ipGeoData.lat, ipGeoData.lon, ipGeoData.city, ipGeoData.country);
-            runApp(ipGeoData.lat, ipGeoData.lon, ipGeoData.city, ipGeoData.country);
-        } else {
-            // Fallback to browser geolocation if IP geolocation unavailable
-            UI.setStatus(I18n.t('status.requestingGeolocation'));
+            const position = await Geo.getCurrentPosition();
+            let name = 'Your location';
             try {
-                const position = await Geo.getCurrentPosition();
-                console.log(`Geolocation received: (${position.lat}, ${position.lon})`);
-                UI.setStatus(I18n.t('status.geoSuccess'));
-                
-                // Display IP address if available
-                if (position.ip) {
-                    UI.setIP(position.ip);
-                }
-                
-                // If position already has a city (from IP geolocation), use it
-                let city = position.city;
-                if (!city) {
-                    city = await API.getCityName(position.lat, position.lon);
-                    console.log(`City name resolved via API: ${city}`);
-                } else {
-                    console.log(`Using city from geolocation source: ${city}`);
-                }
-                
-                Storage.saveLocation(position.lat, position.lon, city, position.country);
-                runApp(position.lat, position.lon, city, position.country);
-            } catch (error) {
-                console.error('Geolocation/city lookup failed:', error);
-                UI.setStatus(I18n.t('status.defaultLocation', error.message));
-                console.log(`Falling back to default: Ottawa (${Geo.DEFAULT_LAT}, ${Geo.DEFAULT_LON})`);
-                runApp(Geo.DEFAULT_LAT, Geo.DEFAULT_LON, Geo.DEFAULT_CITY);
+                name = await API.getCityName(position.lat, position.lon) || name;
+            } catch (nameError) {
+                console.warn('Could not name the device location.');
             }
+            const selection = Location.normalize({
+                lat: position.lat, lon: position.lon, name, source: 'device'
+            });
+            if (!selection) throw new Error('The browser returned invalid coordinates.');
+            UI.setLocationNotice('');
+            await chooseLocation(selection, { save: true, updateUrl: true });
+        } catch (error) {
+            const message = `Device location was not used: ${error.message || 'permission denied'}. Search for a city instead.`;
+            UI.setStatus(message);
+            UI.announce(message);
+            console.warn('Device location request was not completed.');
         }
+    }
 
+    /**
+     * Explicit user action: approximate city from IP. The button label and
+     * privacy note disclose that this contacts ipwho.is and can be wrong.
+     */
+    async function useApproximateLocation() {
+        UI.setStatus('Looking up an approximate location from your IP address...');
+        try {
+            const selection = await Geo.getApproximateLocation();
+            UI.setLocationNotice('Approximate location from your IP address. It may be inaccurate, especially with a VPN. Select a city for a specific place.');
+            await chooseLocation(selection, { save: true, updateUrl: true });
+        } catch (error) {
+            const message = `Approximate location was not available: ${error.message || 'lookup failed'}. Search for a city instead.`;
+            UI.setStatus(message);
+            UI.announce(message);
+        }
+    }
+
+    async function forgetLocation() {
+        if (typeof window.confirm === 'function' &&
+            !window.confirm('Forget the saved location? Forecast history is kept. You will see an example location until you choose another place.')) {
+            return;
+        }
+        Storage.removeLocation();
+        Storage.clearLocationParamsFromUrl();
+        Storage.clearLocation();
+        currentSelection = null;
+        UI.setLocationNotice('Saved location forgotten. Showing the example location until you choose another.');
+        await showExampleLocation('Saved location forgotten. Showing Ottawa as an example location, not your location.');
+    }
+
+    async function clearHistory() {
+        if (typeof window.confirm === 'function' &&
+            !window.confirm('Clear forecast history and verification results for this browser? Your saved location and preferences are kept. This cannot be undone.')) {
+            return;
+        }
+        Storage.clearHistoryData();
+        const message = 'Forecast history and verification results cleared for this browser.';
+        UI.setStatus(message);
+        UI.announce(message);
+        updateStorageDisplay();
+        if (typeof UI.clearRealityCheck === 'function') UI.clearRealityCheck();
+        try {
+            await UI.renderBattleHistory();
+        } catch (error) {
+            console.warn('Could not refresh the empty history view:', error);
+        }
     }
 
     /**
@@ -330,11 +384,26 @@ const App = (() => {
     /**
      * Main application flow
      */
-    async function runApp(lat, lon, city, country) {
+    async function runApp(selection) {
+        const picked = Location.normalize(selection) || Location.normalize(currentSelection);
+        if (!picked) return;
+        const { lat, lon } = picked;
+        const city = picked.displayName || picked.name;
+        const country = picked.country || '';
+        currentSelection = picked;
+
+        // A newer selection or navigation aborts this request stream. Request
+        // tokens also stop a late response from an aborted stream touching UI.
+        const requestId = ++activeRequestId;
+        if (activeAbortController) activeAbortController.abort();
+        activeAbortController = (typeof AbortController === 'function') ? new AbortController() : null;
+        const signal = activeAbortController ? activeAbortController.signal : undefined;
+
         // Parse scenario/debug overrides from URL
         const overrides = Scenario.parseOverrides(window.location.search);
         const simulation = Scenario.isSimulation(overrides);
-        
+        const isStale = () => requestId !== activeRequestId;
+
         // Show the simulation/invalid-override badge whenever needed.
         const badgeInfo = Scenario.getScenarioModeBadge(overrides);
         if (badgeInfo) {
@@ -342,36 +411,32 @@ const App = (() => {
         }
 
         UI.setLocation(city);
+        UI.setLocationSource(Location.describeSource(picked.source), picked);
         const loadingMsg = I18n.t('status.loadingWeather', city);
         UI.setStatus(loadingMsg);
         UI.announce(loadingMsg);
 
-        // Render random sections
-        await renderRandomSections(lat, lon, country);
-
-        // Update URL with current location and language
-        Storage.updateUrl(lat, lon, city);
-        
-        // Update storage display
         updateStorageDisplay();
 
-        const config = Geo.getModelConfig(lat, lon);
-        currentConfig = { ...config, lat, lon, city };
+        const config = Geo.getModelConfig(lat, lon, picked.countryCode);
+        currentConfig = { ...config, ...picked, lat, lon, city };
 
         // Update UI with model info
         UI.setModelLabels(config.nameA, config.nameB, config.colorA, config.colorB);
 
         // Set official link(s)
-        const links = Geo.getOfficialLinks(lat, lon, config.isCanada, city);
+        const links = Geo.getOfficialLinks(lat, lon, config.isCanada, picked.name, picked.countryCode);
         UI.setOfficialLinks(links);
 
         // Fetch current conditions first (for immediate display)
         try {
-            const currentData = await API.fetchCurrentWeather(lat, lon);
+            const currentData = await API.fetchCurrentWeather(lat, lon, signal);
+            if (isStale()) return;
             if (currentData) {
                 UI.renderCurrentConditions(currentData, config.nameA, config.nameB, config.units, config.isCanada);
             }
         } catch (currentError) {
+            if (isStale()) return;
             console.warn('Could not fetch current conditions:', currentError);
             // Don't show error to user - this is an enhancement feature
         }
@@ -387,21 +452,24 @@ const App = (() => {
                 }));
             });
 
-        // Fetch forecast data
+        // Fetch forecast data. This is the primary content; optional climate
+        // blocks and archives are loaded only after it has been displayed.
         try {
-            let forecastData = await API.fetchForecast(lat, lon, config.modelA, config.modelB, config.isCanada);
-            
+            let forecastData = await API.fetchForecast(lat, lon, config.modelA, config.modelB, config.isCanada, signal);
+            if (isStale()) return;
+
             // Apply validated simulation overrides only. They are labelled and
             // never enter saved history or verification.
             if (simulation) {
                 forecastData = Scenario.applyOverrides(forecastData, overrides, config);
             }
-            
+
             const todayData = renderForecast(forecastData, config);
             if (!simulation) {
                 saveForecastForHistory(forecastData, config, lat, lon, city, country);
                 try {
                     await Battles.verifyEligibleDays();
+                    if (isStale()) return;
                 } catch (verifyError) {
                     console.warn('Forecast verification could not run:', verifyError);
                 }
@@ -433,6 +501,7 @@ const App = (() => {
             
             try {
                 const normals = await API.fetchHistoricalNormals(lat, lon, monthDay, 10);
+                if (isStale()) return;
                 if (normals && !normals.rateLimited) {
                     // Calculate average of today's forecast from both models
                     const todayHigh = (todayData.tempMaxA + todayData.tempMaxB) / 2;
@@ -445,6 +514,7 @@ const App = (() => {
                 // Don't show error to user - this is an enhancement feature
             }
         } catch (error) {
+            if (isStale()) return;
             const errorMsg = I18n.t('status.apiError', error.message);
             UI.setStatus(errorMsg);
             UI.announce(errorMsg);
@@ -458,6 +528,17 @@ const App = (() => {
             forecastList.appendChild(errorRow);
         }
 
+        if (isStale()) return;
+
+        // Optional educational/climate blocks come after primary forecast data
+        // and never block or replace it.
+        try {
+            await renderRandomSections(lat, lon, country);
+            if (isStale()) return;
+        } catch (optionalError) {
+            console.warn('Could not load an optional climate section:', optionalError);
+        }
+
         // Show verified comparisons, or a clear empty state on first visit.
         try {
             await UI.renderBattleHistory();
@@ -466,6 +547,8 @@ const App = (() => {
         } catch (battleError) {
             console.warn('Could not display battle history:', battleError);
         }
+
+        if (isStale()) return;
 
         // Lazy-load ECCC almanac after main content for Canada only
         try {
@@ -624,95 +707,48 @@ const App = (() => {
     }
 
     /**
-     * Reset application state
+     * Reset saved app data. Preferences (theme and language) are kept; only
+     * keys owned by this app are removed. Location URL params are stripped
+     * before reloading so the previous place is not silently restored.
      */
     function reset() {
+        const message = 'Reset Risky Weather data? This removes the saved location, forecast history, verification results and the app cache from this browser. Theme and language preferences are kept. Other apps on this domain are not touched. This cannot be undone.';
+        if (typeof window.confirm === 'function' && !window.confirm(message)) return;
         Storage.clearAll();
+        Storage.clearLocationParamsFromUrl();
+        currentSelection = null;
         location.reload();
     }
 
     /**
-     * Refresh location by clearing saved location and re-detecting
+     * Backwards-compatible name for the explicit device-location action.
+     * Both buttons now mean the same intentional request.
      */
     async function refreshLocation() {
-        UI.setStatus(I18n.t('status.loadingWeather'));
-        Storage.removeLocation(); // Clear saved location
-        
-        try {
-            const position = await Geo.getCurrentPosition();
-            console.log(`New location detected: (${position.lat}, ${position.lon})`);
-            UI.setStatus(I18n.t('status.weatherLoaded'));
-            
-            // Display IP address if available
-            if (position.ip) {
-                UI.setIP(position.ip);
-            }
-            
-            // Get city name
-            let city = position.city;
-            if (!city) {
-                city = await API.getCityName(position.lat, position.lon);
-                console.log(`City name resolved: ${city}`);
-            } else {
-                console.log(`Using city from geolocation source: ${city}`);
-            }
-            
-            Storage.saveLocation(position.lat, position.lon, city);
-
-            // Update URL to reflect new location and preserve language
-            const lang = I18n.getCurrentLanguage();
-            Storage.updateUrl(position.lat, position.lon, city, lang);
-
-            // Re-run app for new location
-            runApp(position.lat, position.lon, city);
-        } catch (error) {
-            console.error('Location refresh failed:', error);
-            UI.setStatus(`Location refresh failed: ${error.message}`);
-            alert(`Could not detect new location: ${error.message}`);
-        }
+        return useDeviceLocation();
     }
 
     /**
      * Toggle between English and French
      */
     function toggleLanguage() {
-        console.log('toggleLanguage called');
         const currentLang = I18n.getCurrentLanguage();
-        console.log(`Current language before toggle: ${currentLang}`);
         const newLang = currentLang === 'en' ? 'fr' : 'en';
         I18n.setLanguage(newLang);
-        
-        console.log(`Language switched to: ${newLang}`);
-        
-        // Update UI elements with new language
+
         UI.updateLanguageToggle();
         UI.updateAllText();
-        
-        // Update HTML lang attribute
         document.getElementById('html-root').lang = newLang;
-        
-        // Update all elements with data-i18n attributes
+
         document.querySelectorAll('[data-i18n]').forEach(el => {
             const key = el.getAttribute('data-i18n');
             const translated = I18n.t(key);
-            // Use innerHTML for elements that may contain HTML tags
-            if (translated.includes('<')) {
-                el.innerHTML = translated;
-            } else {
-                el.textContent = translated;
-            }
+            if (translated.includes('<')) el.innerHTML = translated;
+            else el.textContent = translated;
         });
-        
-        // Persist language in URL before reload so shared links keep language
-        const savedLoc = Storage.getLocation();
-        if (savedLoc && savedLoc.lat && savedLoc.lon && savedLoc.city) {
-            Storage.updateUrl(savedLoc.lat, savedLoc.lon, savedLoc.city, newLang);
-        } else {
-            // If no saved location, still update just the lang param
-            Storage.updateUrl(null, null, null, newLang);
-        }
 
-        // Refresh page to update all translations including dynamic content
+        if (currentSelection) Storage.updateUrl(currentSelection, newLang);
+        else Storage.updateUrl(null, null, null, newLang);
         location.reload();
     }
 
@@ -862,6 +898,10 @@ const App = (() => {
         init,
         reset,
         refreshLocation,
-        toggleLanguage
+        toggleLanguage,
+        useDeviceLocation,
+        useApproximateLocation,
+        forgetLocation,
+        clearHistory
     };
 })();

@@ -1,122 +1,74 @@
 /**
- * Connection Module
- * Monitors internet connectivity and displays status indicator
+ * Connection module
+ * Shows the browser's online/offline state without making background probe
+ * requests. Browser online events are hints, not a guarantee that a weather
+ * provider is reachable; fetch failures are handled separately by the UI.
  */
 
 const Connection = (() => {
-    let isOnline = navigator.onLine;
-    const CHECK_INTERVAL = 30000; // Check every 30 seconds
-    let lastCheckTime = 0;
-    let checkInProgress = false;
+    let isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
 
-    /**
-     * Initialize connection monitoring
-     */
     function init() {
-        // Listen for online/offline events
         window.addEventListener('online', handleOnline);
         window.addEventListener('offline', handleOffline);
-
-        // Initialize indicator with current status
+        const indicator = document.getElementById('connection-indicator');
+        if (indicator) {
+            indicator.title = 'Check connection status';
+            indicator.addEventListener('click', manualCheck);
+            indicator.addEventListener('keydown', event => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    manualCheck();
+                }
+            });
+        }
         updateIndicator();
-
-        // Periodic health check
-        setInterval(performHealthCheck, CHECK_INTERVAL);
     }
 
-    /**
-     * Handle online event
-     */
     function handleOnline() {
         isOnline = true;
         updateIndicator();
-    }
-
-    /**
-     * Handle offline event
-     */
-    function handleOffline() {
-        isOnline = false;
-        updateIndicator();
-    }
-
-    /**
-     * Perform a health check by trying to fetch a lightweight resource
-     */
-    async function performHealthCheck() {
-        if (checkInProgress) return;
-        
-        const now = Date.now();
-        if (now - lastCheckTime < CHECK_INTERVAL) return;
-        
-        checkInProgress = true;
-        lastCheckTime = now;
-
-        try {
-            // Try a very lightweight request to a reliable endpoint
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 5000);
-
-            const response = await fetch('https://api.open-meteo.com/v1/forecast?latitude=0&longitude=0&current=temperature_2m', {
-                signal: controller.signal,
-                method: 'HEAD'
-            }).catch(() => null);
-
-            clearTimeout(timeoutId);
-
-            if (response) {
-                isOnline = true;
-            } else {
-                isOnline = false;
-            }
-        } catch (e) {
-            isOnline = false;
-        } finally {
-            checkInProgress = false;
-            updateIndicator();
+        if (typeof UI !== 'undefined' && UI.setStatus) {
+            UI.setStatus('You are online again. Reload or choose a location to refresh forecasts.');
         }
     }
 
-    /**
-     * Update the connection indicator in the DOM
-     * Only show when offline for minimal visual clutter
-     */
+    function handleOffline() {
+        isOnline = false;
+        updateIndicator();
+        if (typeof UI !== 'undefined' && UI.setStatus) {
+            UI.setStatus('You are offline. New forecasts and alerts cannot load; any data already on the page may be stale.');
+        }
+    }
+
     function updateIndicator() {
         const indicator = document.getElementById('connection-indicator');
         if (!indicator) return;
 
         if (isOnline) {
-            // Hide indicator when online
             indicator.style.display = 'none';
-        } else {
-            // Show red offline indicator
-            indicator.style.display = 'flex';
-            const dot = indicator.querySelector('.connection-dot');
-            const text = indicator.querySelector('.connection-text');
-            dot.style.background = '#f44336'; // Red
-            text.textContent = 'Offline';
-            indicator.title = 'No internet connection (showing cached data)';
-            indicator.setAttribute('aria-label', 'Connection status: Offline');
+            indicator.removeAttribute('aria-label');
+            return;
         }
+
+        indicator.style.display = 'flex';
+        const dot = indicator.querySelector('.connection-dot');
+        const text = indicator.querySelector('.connection-text');
+        if (dot) dot.style.background = '#f44336';
+        if (text) text.textContent = 'Offline';
+        indicator.title = 'Offline. New forecasts and alerts cannot load. Reload when your connection returns.';
+        indicator.setAttribute('aria-label', 'Connection status: Offline. New forecasts and alerts cannot load.');
     }
 
-    /**
-     * Get current connection status
-     */
     function getStatus() {
-        return {
-            online: isOnline,
-            lastCheck: lastCheckTime,
-            checkInterval: CHECK_INTERVAL
-        };
+        return { online: isOnline };
     }
 
-    /**
-     * Manually trigger a connection check (e.g., when user clicks the indicator)
-     */
-    async function manualCheck() {
-        lastCheckTime = 0; // Force a check
-        await performHealthCheck();
+    /** Online status must come from the browser, not from an extra request. */
+    function manualCheck() {
+        isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
+        updateIndicator();
+        return getStatus();
     }
 
     return {
@@ -127,7 +79,6 @@ const Connection = (() => {
     };
 })();
 
-// Auto-initialize when DOM is ready
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', Connection.init);
 } else {

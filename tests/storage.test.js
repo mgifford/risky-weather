@@ -142,10 +142,82 @@ test('clearAll removes new and legacy keys', () => {
   const { Storage, localStorage } = setup();
   localStorage.setItem('history_v6', '[]');
   localStorage.setItem('scoreboard_v6', '{}');
+  localStorage.setItem('riskyWeather:rssCache', '{}');
+  localStorage.setItem('someOtherApp:key', 'keep');
   Storage.saveLocation(45, -75, 'Ottawa');
   Storage.clearAll();
   assert.equal(localStorage.getItem('history_v7'), null);
   assert.equal(localStorage.getItem('verifications_v7'), null);
   assert.equal(localStorage.getItem('scoreboard_v6'), null);
   assert.equal(localStorage.getItem('user_loc_v6'), null);
+  assert.equal(localStorage.getItem('riskyWeather:rssCache'), null);
+  assert.equal(localStorage.getItem('someOtherApp:key'), 'keep');
+});
+
+test('storage writes that throw fall back to memory and report a non-persistent session', () => {
+  const { sandbox, localStorage, Storage } = setup();
+  const originalSet = localStorage.setItem.bind(localStorage);
+  let failWrites = true;
+  localStorage.setItem = (key, value) => {
+    if (failWrites) throw new Error('QuotaExceededError');
+    originalSet(key, value);
+  };
+
+  Storage.saveLocation(45.42, -75.69, 'Ottawa');
+  assert.equal(Storage.getLocation().city, 'Ottawa');
+  assert.equal(Storage.getStorageStatus().persistent, false);
+  assert.match(Storage.getStorageStatus().issue, /QuotaExceeded/);
+
+  failWrites = false;
+  Storage.saveLocation(43.65, -79.38, 'Toronto');
+  assert.equal(Storage.getLocation().city, 'Toronto');
+});
+
+test('updateUrl writes rounded validated coordinates and preserves unrelated query parameters', () => {
+  const win = {
+    location: { search: '?lat=0&lon=0&city=Old&blocks=education&debug=1&lang=en', origin: 'https://mgifford.github.io', pathname: '/risky-weather/' },
+    history: {
+      replaceState(state, title, url) {
+        this.lastUrl = url;
+        win.location.search = new URL(url).search;
+      }
+    }
+  };
+  const sandbox = createSandbox({
+    withLocalStorage: true,
+    globals: { window: win, I18n: { getCurrentLanguage: () => 'en' } }
+  });
+  sandbox.load('modules/location.js');
+  sandbox.load('modules/verification.js');
+  sandbox.load('modules/storage.js');
+  const Location = sandbox.get('Location');
+  const Storage = sandbox.get('Storage');
+
+  const selection = Location.normalize({
+    name: 'London', region: 'England', country: 'United Kingdom', countryCode: 'GB',
+    timezone: 'Europe/London', lat: 51.5074, lon: -0.1278, id: 42, source: 'manual'
+  });
+  Storage.updateUrl(selection, 'en');
+  const params = new URL(win.history.lastUrl).searchParams;
+  assert.equal(params.get('lat'), '51.51');
+  assert.equal(params.get('lon'), '-0.13');
+  assert.equal(params.get('city'), 'London');
+  assert.equal(params.get('place'), '42');
+  assert.equal(params.get('cc'), 'GB');
+  assert.equal(params.get('tz'), 'Europe/London');
+  assert.equal(params.get('blocks'), 'education');
+  assert.equal(params.get('debug'), '1');
+
+  const share = new URL(Storage.getShareUrl(selection));
+  assert.equal(share.pathname, '/risky-weather/');
+  assert.equal(share.searchParams.get('lat'), '51.51');
+
+  Storage.clearLocationParamsFromUrl();
+  const cleared = new URL(win.history.lastUrl).searchParams;
+  assert.equal(cleared.get('lat'), null);
+  assert.equal(cleared.get('city'), null);
+  assert.equal(cleared.get('blocks'), 'education');
+
+  const parsed = Storage.getUrlParams();
+  assert.ok(parsed);
 });

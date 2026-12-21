@@ -1,0 +1,59 @@
+# Accessibility and testing
+
+Reviewed 2026-12-21. This is a practical checklist, not a conformance claim.
+ACCESSIBILITY.md remains the public position statement.
+
+## Automated checks that exist
+
+```bash
+npx playwright install chromium   # once if Google Chrome is not installed
+npm test                          # unit + mocked verification-flow tests
+npm run test:e2e                  # Playwright tests, mocked remote services
+npm run test:all                  # all Node test files
+npm run ci:security               # static scan of the app root (supplemental only)
+```
+
+The browser tests start a local HTTP server and load the app under a
+GitHub-Pages-style `/risky-weather/` subpath. They cover: primary page load,
+seven-day rendering, explicit probability wording, empty and verified states,
+reload idempotency, a clock-driven two-visit verification, inert markup-like
+DOM fixtures, alert states, climate block smoke checks, and a fresh visit with
+no automatic IP/device lookup followed by manual city search.
+
+Automation catches only a subset of accessibility issues. It does not test:
+
+- keyboard operation and logical focus order through all controls,
+- screen-reader reading order or announcement quality for dynamic status,
+- zoom, reflow, text spacing, forced-colors or print output,
+- content clarity and usability of the verification tables.
+
+## Manual checks still needed
+
+1. With keyboard only, operate language, theme, city search and result
+   selection, device-location and approximate-location buttons, forget,
+   clear-history, reset, cache inspector, share menu and copy link.
+2. Confirm visible focus on every interactive control, including the
+   combobox listbox options and buttons inside dialogs/panels.
+3. Run a screen reader through city search, alert states (including stale and
+   unavailable), the verification panel and the reset confirmation.
+4. At 200% and 400% zoom and narrow viewport, check that the new location
+   controls, privacy details and verification tables reflow without lost
+   content. Tables may scroll horizontally by design.
+5. Test forced-colors and reduced-motion modes.
+6. Test with geolocation denied, IP service blocked, local storage blocked,
+   offline and CPU/network throttling.
+7. Test a real deployment at the `/risky-weather/` subpath, including
+   service-worker registration, offline reload and an update after a new
+   deployment.
+
+## Current known gaps
+
+- The new location actions and privacy details are English-only; the rest of
+  the interface has English/French strings. A French pass is needed.
+- No manual screen-reader or full keyboard pass has been recorded for the new
+  verification and alert components.
+- The existing `ci:a11y` script loads the live app; it is not part of the
+  deterministic CI workflow yet. An axe pass against the mocked fixture still
+  needs to be added after triaging baseline scans.
+- HTML validation, markdown links and spelling checks are not yet wired into
+  the workflow.

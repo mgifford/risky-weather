@@ -1,0 +1,76 @@
+# Provider contract and request budget
+
+This is the maintained inventory for external requests. It replaces the
+pre-Phase-1 API optimization notes, which are retained as historical analysis
+only. Checked 2026-12-21 against the code and provider documentation.
+
+## Services used by the current app
+
+| Service | Endpoint and purpose | Essential? | Trigger | Failure shown as |
+|---|---|---|---|---|
+| Open-Meteo Forecast API | `https://api.open-meteo.com/v1/forecast` for current conditions and the two-model daily forecast (temperature max/min, precipitation amount, snowfall, maximum hourly precipitation probability, wind, weather code). No key. | Yes for the forecast | Page load for the selected location. Canada also makes one GEM Global request only when GEM Regional is the first model. | A visible forecast error row plus official links. Current-conditions failure leaves the forecast usable. |
+| Open-Meteo Historical Weather API | `https://archive-api.open-meteo.com/v1/archive` for verification observations (temperature max/min, precipitation, rain, snowfall) and optional normals and warming stripes. No forecast-only probability field is requested. | Verification is a core Phase 0 feature; normals and stripes are optional | Verification after a local day ends; normals after the forecast is shown; stripes only when that optional block is selected. | Missing/late data stays pending. Normals fail quietly without blocking the forecast. Rate-limit 429 is explicit for stripes and does not become dry weather. |
+| Open-Meteo Geocoding | `https://geocoding-api.open-meteo.com/v1/search` for manual city search and for a legacy city-only share URL. | Optional | When the user types a city (debounced), or a city-only shared URL is opened. | No result or an error message in the search area; the current view stays usable. |
+| Open-Meteo reverse geocoding (via `getCityName`) | Names coordinates after a user grants device location. | Optional | Only after the user presses the explicit device-location action and the browser grants it. | Falls back to the label "Your location". |
+| Environment Canada alerts | `https://weather.gc.ca/rss/alerts/<lat>_<lon>_e.xml` (French host `meteo.gc.ca`, `_f.xml`). | Optional | Canadian locations, after the main request starts. | Explicit loading, active, none, stale, unavailable or unsupported state with an official link. |
+| ipwho.is | `https://ipwho.is/` approximate city lookup. | Optional | Only after the user presses "Approximate from my IP address". Never on page load. | The button action reports an error and suggests city search. No IP address is stored or displayed. |
+| RSS climate-news feeds via public proxies | Feed URLs (for example The Guardian, BBC, Washington Post) fetched through allorigins.win or codetabs.com. | Optional | Only when the climate-news block is selected by the random block or `?blocks=rss`. | A news feed error, isolated to that block. |
+| Climate Action Tracker | `climateactiontracker.org` country pages via the same kind of public proxy. | Optional | Only when the CAT block is selected. | "Rating not available" inside that block. |
+
+Dormant or removed: `api.weather.gc.ca` helpers are still exported but not
+called by the app; `bluesky-likes.js` is not loaded; the GDACS integration was
+removed earlier; the old province alert feed is known to return 404 and is not
+used.
+
+## Request order and limits
+
+1. The selected location is resolved and the current-conditions request starts.
+2. One two-model forecast request is made. In Canada a single GEM Global
+   request may follow.
+3. Optional alerts run without awaiting them.
+4. Only after the forecast is displayed does the optional climate block load,
+   then historical normals. Local history and the local climate-event YAML do
+   not block the primary request.
+5. Verification is limited to completed local days and grouped by location and
+   explicit date range (31 dates per request).
+
+There is no automatic retry loop for forecast, archive or geocoding errors.
+The two RSS proxies are a bounded fallback path and then a local cache may be
+used. Provider 429s and failures become the explicit states above, not zeros
+or invented data. A request that is superseded by a new location is aborted
+and its late result is ignored by a request token.
+
+In-memory caches are bounded: historical warming stripes (24-hour TTL), today's
+normals (6-hour TTL, at most 24 entries), and response caches are keyed by
+rounded coordinates where relevant. Verification results and forecast records
+are kept in browser storage under the v7 schema. No per-request cache busting
+is used.
+
+## Measured fixture budget
+
+The mocked London shared-link page with `?blocks=education` makes **3**
+external provider requests: current conditions, the forecast, and historical
+normals. The browser test records and asserts this count
+(`tests/browser.test.js`). A Canadian location adds the optional alert feed
+and possibly one GEM Global forecast request. Optional blocks can add their
+own request. These are fixture counts, not a measurement of payload bytes or
+real-world timings.
+
+The request budget to keep in view is: at most 3 primary provider requests plus
+one optional alert request; optional block requests are on demand; one
+historical-normals request at most per location/month-day per six hours in a
+session. Do not add new analytics or remote metrics.
+
+## Attribution and licensing notes
+
+- Open-Meteo: show attribution and a link in the app; its free endpoint usage
+  and data licences are governed by the provider's published terms. Review
+  https://open-meteo.com/en/terms before commercial or higher-volume use.
+- Environment Canada: alert data is linked to the official page; the app is
+  not an official alert service.
+- ipwho.is: only an explicit, optional approximate lookup; see its own terms.
+- RSS and Climate Action Tracker content remains the property of those
+  publishers; the app links to original items and labels the source. The CORS
+  proxies see the requested feed URLs, which are disclosed in the privacy note.
+- The repo currently has no LICENSE file. A licence decision is pending the
+  maintainer; do not treat this document as a licence grant.

@@ -2,3 +2,5 @@ node_modules/
 .npm-cache/
 test-results/
 playwright-report/
+.DS_Store
+*.log

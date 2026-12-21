@@ -1,5 +1,13 @@
 # API Optimization: Implementation Guide
 
+> **Status: historical document (reviewed 2026-12-21).** Some details in this file describe
+> an earlier architecture or API plan. The current contracts are
+> [VERIFICATION_METHODOLOGY.md](VERIFICATION_METHODOLOGY.md),
+> [docs/PROVIDER_CONTRACT.md](docs/PROVIDER_CONTRACT.md),
+> [docs/PRIVACY_AND_DATA.md](docs/PRIVACY_AND_DATA.md) and [README.md](README.md).
+> See [docs/DOCUMENT_STATUS.md](docs/DOCUMENT_STATUS.md).
+
+
 ## Quick Reference
 
 - **Most Critical Issue:** `fetchActualWeather()` called 12+ times instead of 1 (per forecast batch)
