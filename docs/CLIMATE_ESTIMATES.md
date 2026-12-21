@@ -6,6 +6,8 @@ warming displays in `modules/climate_data.js`, `modules/carbon.js`,
 `modules/carbon_live.js`, `modules/warming.js`, `modules/emissions.js` and
 `live-counter/*`.
 
+> For future projection feasibility and the distinction from these illustrative estimates, see [CLIMATE_PROJECTION_FEASIBILITY.md](CLIMATE_PROJECTION_FEASIBILITY.md).
+>
 > **Status: illustrative legacy estimates only.** The numbers retained here
 > (`130 GtCO2`, `42.2 GtCO2/year`, `1.3411 °C`, `0.00000000634 °C/second`) come
 > from old code in this repository. They are **not current, not authoritative
