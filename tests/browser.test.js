@@ -1185,3 +1185,52 @@ test('main language toggle is visible and switches in place without fetching or 
   assert.equal(await page.evaluate(() => document.documentElement.lang), 'fr');
   assert.notEqual(await page.evaluate(() => getComputedStyle(document.getElementById('language-toggle-btn')).display), 'none');
 });
+
+test('projection language control translates results in place and shares the preference with the main page', async t => {
+  const { server, port } = await startStaticServer();
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); server.close(); });
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await context.newPage();
+  const climateRequests = [];
+  const missingTranslations = [];
+  page.on('request', request => { if (request.url().includes('climate-api.open-meteo.com')) climateRequests.push(request.url()); });
+  page.on('console', message => { if (message.type() === 'warning' && message.text().includes('Translation missing for key:')) missingTranslations.push(message.text()); });
+  await installRoutes(page, {
+    climateHandler: async (route, requestUrl) => {
+      const params = requestUrl.searchParams;
+      return route.fulfill({ json: climatePayload(params.get('start_date'), params.get('end_date'), params.get('models'), params.get('daily')) });
+    }
+  });
+  const base = `http://127.0.0.1:${port}${PREFIX}`;
+  const locationQuery = 'lat=45.42&lon=-75.69&city=Ottawa&cc=CA';
+  await page.goto(`${base}projections.html?${locationQuery}&lang=en`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#projection-load-button');
+  await page.click('#projection-load-button');
+  await page.waitForFunction(() => /median change/.test(document.getElementById('projection-headline').textContent), null, { timeout: 15000 });
+  assert.equal(climateRequests.length, 2);
+
+  await page.click('#projection-language');
+  await page.waitForFunction(() => document.documentElement.lang === 'fr', null, { timeout: 5000 });
+  const after = await page.evaluate(() => ({
+    lang: document.documentElement.lang,
+    search: location.search,
+    preference: localStorage.getItem('app_language'),
+    headline: document.getElementById('projection-headline').textContent,
+    caption: document.getElementById('projection-table-caption').textContent,
+    changed: document.getElementById('projection-change')
+  }));
+  assert.equal(after.lang, 'fr');
+  assert.equal(new URLSearchParams(after.search).get('lang'), 'fr');
+  assert.equal(after.preference, 'fr');
+  assert.match(after.headline, /changement médian/i);
+  assert.match(after.caption, /Changement modélisé/i);
+  assert.equal(climateRequests.length, 2, 'language change must not refetch the climate API');
+  assert.deepEqual(missingTranslations, []);
+
+  await page.goto(`${base}index.html?${locationQuery}&blocks=education`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+  assert.equal(await page.evaluate(() => document.documentElement.lang), 'fr');
+  assert.notEqual(await page.evaluate(() => getComputedStyle(document.getElementById('language-toggle-btn')).display), 'none');
+  assert.equal(await page.textContent('label[for="unit-system-select"]'), 'Unités de mesure');
+});
