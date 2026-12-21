@@ -405,7 +405,7 @@ npm run test:e2e      # Playwright: subpath load, reload idempotency, DOM fixtur
 npm run test:all      # all of the above
 ```
 
-Results on 2026-12-21 (Node v22.23.5): `npm test` = 131 tests, 131 pass;
+Results on 2026-12-21 (Node v22.23.5): `npm test` = 137 tests, 137 pass;
 `npm run test:e2e` = 16 tests, 16 pass. Re-run rather than trusting these
 numbers after changes.
 
@@ -423,6 +423,7 @@ Unit test groups:
 - `tests/climate_projections.test.js` — fixed-dataset climate period means, threshold counts, seasonal boundaries, leap days, 90% coverage, units, model-field isolation, zero baseline, deltas and model range/median.
 - `tests/climate_api.test.js` — climate request validation/URL contract, boundary-month inclusion, mocked fetch success/error/abort and no-fetch-on-invalid behavior.
 - `tests/model_registry.test.js` and `tests/geo_model_config.test.js` — country-code model defaults, metadata/fallback/capability records, blend field generation, pair validation and the no-bounding-box selection boundary.
+- `tests/weathernext_ensemble.test.js` — synthetic WeatherNext 2 member parsing, base-series exclusion, quantiles, missing/invalid members, duplicate ids, units, native cadence and WeatherNext 3 percentile-only unavailability.
 - `tests/verification_groups.test.js` — three independent location/pair groups, reverse-pair alignment, numeric lead buckets, duplicate suppression, shared-source exclusion and field-level fallback exclusion.
 - `tests/forecast_provenance.test.js` — independent per-model/date/field provenance, either-column GEM fallback, unsuffixed single-model fallback, shared comparator source, zero, duplicate dates and incompatible units.
 - Storage provenance-migration tests — raw old-record quarantine, old verification exclusion and idempotence; old cache quarantine. The browser provenance fixture checks both model orders and source-note placement.
