@@ -62,6 +62,17 @@ Manual testing should include:
 
 Automated testing is optional but encouraged for core logic.
 
+Automated commands (Node 18+; `npm install` first):
+- `npm test` — Node unit tests plus mocked verification-flow tests (no network)
+- `npm run test:browser` — Playwright local-server checks, by default using installed Google Chrome
+- `npm run test:all` — both
+
+Verification rules are documented in `VERIFICATION_METHODOLOGY.md`. Do not
+change scoring, units, probability labels or history migration without
+updating that document and the tests. Never compare a probability with an
+amount, never substitute zero for missing data, and never put simulation or
+legacy v6 records into live scoring.
+
 ## Contribution Standards
 Pull requests should include:
 - A description of the change and rationale

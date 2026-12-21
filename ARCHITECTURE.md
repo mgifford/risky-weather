@@ -1,5 +1,14 @@
 # Weather Risk - Modular Architecture
 
+> **Phase 0 note:** The verification path described below has been replaced.
+> `modules/verification.js` now holds the normalized v2 record and scoring
+> helpers; `modules/battles.js` orchestrates idempotent verification; and
+> `modules/alerts.js` owns official alert state. See
+> [VERIFICATION_METHODOLOGY.md](./VERIFICATION_METHODOLOGY.md) for the current
+> contract and limits. Older `calculateAccuracy`, winner and scoreboard
+> references in this file describe the pre-Phase-0 design and are retained
+> only as history.
+
 ## Overview
 
 The Weather Risk application has been refactored into a modular architecture, separating concerns into independent JavaScript modules that can be developed, tested, and maintained without affecting other parts of the codebase.

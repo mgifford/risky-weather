@@ -1,382 +1,208 @@
 /**
  * Battles Module
- * Analyzes historical forecast accuracy and determines winners
+ * Orchestrates idempotent forecast verification and summarises per-metric
+ * comparisons. There is deliberately no single "overall winner": temperature
+ * errors (degrees Celsius) and precipitation amounts (millimetres) are not
+ * commensurate, and a probability is not an amount.
  */
 
 const Battles = (() => {
-    /**
-     * Calculate accuracy score for a single prediction
-     * Lower score is better (closer to actual)
-     */
-    function calculateAccuracy(predicted, actual) {
-        if (predicted === null || predicted === undefined || actual === null || actual === undefined) {
-            return null;
-        }
-        return Math.abs(predicted - actual);
+    'use strict';
+    const MAX_RANGE_DAYS = 31;
+
+    function verificationKey(recordId, date) {
+        return `${recordId}|${date}`;
     }
 
-    /**
-     * Compare two models for a single metric
-     * Returns 'A', 'B', or 'tie'
-     */
-    function determineWinner(errorA, errorB, threshold = 0.5) {
-        if (errorA === null && errorB === null) return 'tie';
-        if (errorA === null) return 'B';
-        if (errorB === null) return 'A';
-        
-        const diff = Math.abs(errorA - errorB);
-        if (diff < threshold) return 'tie';
-        
-        return errorA < errorB ? 'A' : 'B';
-    }
-
-    /**
-     * Analyze a single day's battle
-     * Returns battle result with winner and accuracy metrics
-     */
-    async function analyzeDayBattle(forecastRecord, targetDateIndex) {
-        if (!forecastRecord) {
-            console.warn('Missing forecast data');
-            return null;
-        }
-
-        const forecasts = forecastRecord.forecasts;
-        if (!forecasts || !forecasts.modelA || !forecasts.modelB) {
-            console.warn('Invalid forecast structure', forecastRecord);
-            return null;
-        }
-
-        // Get the prediction for the target date index
-        const predA = forecasts.modelA.days[targetDateIndex];
-        const predB = forecasts.modelB.days[targetDateIndex];
-        
-        if (!predA || !predB) {
-            console.warn(`Missing prediction at index ${targetDateIndex}`);
-            return null;
-        }
-
-        const targetDate = predA.date;
-        
-        // Fetch actual weather for that date
-        let actualData = await API.fetchActualWeather(
-            forecastRecord.lat,
-            forecastRecord.lon,
-            targetDate
-        );
-
-        if (!actualData) {
-            console.warn(`No actual weather data for ${targetDate}`);
-            return null;
-        }
-
-        // Get actual weather from archive API
-        const actual = {
-            tempMax: actualData.daily?.temperature_2m_max?.[0],
-            tempMin: actualData.daily?.temperature_2m_min?.[0],
-            precip: actualData.daily?.precipitation_sum?.[0]
-        };
-
-        console.log(`Battle data for ${targetDate} (predicted on ${forecastRecord.savedDate}):`, {
-            predicted: { predA, predB },
-            actual
-        });
-
-        // Calculate errors for each metric
-        const errors = {
-            modelA: {
-                tempMax: calculateAccuracy(predA.tempMax, actual.tempMax),
-                tempMin: calculateAccuracy(predA.tempMin, actual.tempMin),
-                precip: calculateAccuracy(predA.precip, actual.precip)
-            },
-            modelB: {
-                tempMax: calculateAccuracy(predB.tempMax, actual.tempMax),
-                tempMin: calculateAccuracy(predB.tempMin, actual.tempMin),
-                precip: calculateAccuracy(predB.precip, actual.precip)
+    function getDayDates(record) {
+        const dates = new Set();
+        for (const modelKey of ['modelA', 'modelB']) {
+            const days = record?.forecasts?.[modelKey]?.days || [];
+            for (const day of days) {
+                if (day && typeof day.date === 'string') dates.add(day.date);
             }
-        };
-
-        // Determine winners for each metric
-        const winners = {
-            tempMax: determineWinner(errors.modelA.tempMax, errors.modelB.tempMax, 0.5),
-            tempMin: determineWinner(errors.modelA.tempMin, errors.modelB.tempMin, 0.5),
-            precip: determineWinner(errors.modelA.precip, errors.modelB.precip, 5) // 5% threshold
-        };
-
-        // Calculate overall winner (best 2 out of 3)
-        const wins = { A: 0, B: 0, tie: 0 };
-        Object.values(winners).forEach(w => wins[w]++);
-        
-        let overallWinner = 'tie';
-        if (wins.A > wins.B) overallWinner = 'A';
-        else if (wins.B > wins.A) overallWinner = 'B';
-
-        return {
-            date: targetDate,
-            forecastDate: forecastRecord.savedDate,
-            leadDays: targetDateIndex,
-            modelA: forecasts.modelA.name,
-            modelB: forecasts.modelB.name,
-            predicted: {
-                modelA: predA,
-                modelB: predB
-            },
-            actual,
-            errors,
-            winners,
-            overallWinner,
-            location: {
-                lat: forecastRecord.lat,
-                lon: forecastRecord.lon
-            }
-        };
+        }
+        return Array.from(dates).sort();
     }
 
     /**
-     * Analyze all historical battles
-     * Returns array of battle results sorted by date
+     * Complete forecast days that have not yet been verified. Independent of
+     * which record happens to be newest and never based on the UTC date.
      */
-    async function analyzeAllBattles() {
-        const history = Storage.getHistoricalForecasts();
-        if (!history || history.length === 0) {
-            console.warn('No historical forecasts found');
-            return [];
+    function getCandidates(records, verifications, now) {
+        const candidates = [];
+        for (const record of records || []) {
+            if (!Verification.isVerificationEligible(record)) continue;
+            for (const date of getDayDates(record)) {
+                if (!Verification.isDayComplete(date, record.location.timezone, now)) continue;
+                if (verifications[verificationKey(record.id, date)]) continue;
+                candidates.push({ record, date });
+            }
         }
+        return candidates;
+    }
 
-        const today = new Date().toISOString().split('T')[0];
-        const battles = [];
-
-        console.log(`Analyzing battles. Today: ${today}, Total forecasts: ${history.length}`);
-
-        // Process each historical forecast
-        // Collect all past dates across all forecasts so we can fetch actuals in one batch
-        const datesToFetch = new Set();
-        for (const forecast of history) {
-            const forecastDate = forecast.savedDate;
-            if (forecastDate >= today) continue; // skip future forecasts
-            const days = forecast.forecasts?.modelA?.days || [];
-            days.forEach(d => {
-                if (d && d.date && d.date < today) datesToFetch.add(d.date);
-            });
+    function chunkByRange(candidates) {
+        // Group by location + contiguous date span. Archive requests are only
+        // ever made for one location and one explicit date range.
+        const byLocation = new Map();
+        for (const candidate of candidates) {
+            const key = candidate.record.location.key;
+            if (!byLocation.has(key)) byLocation.set(key, []);
+            byLocation.get(key).push(candidate);
         }
-
-        if (datesToFetch.size === 0) {
-            console.log('No past forecast dates to analyze');
-            return [];
+        const groups = [];
+        for (const [locationKey, list] of byLocation) {
+            const byDate = new Map();
+            for (const item of list) if (!byDate.has(item.date)) byDate.set(item.date, []);
+            for (const item of list) byDate.get(item.date).push(item);
+            const dates = Array.from(byDate.keys()).sort();
+            for (let i = 0; i < dates.length; i += MAX_RANGE_DAYS) {
+                const chunk = dates.slice(i, i + MAX_RANGE_DAYS);
+                groups.push({
+                    locationKey,
+                    start: chunk[0],
+                    end: chunk[chunk.length - 1],
+                    dates: chunk,
+                    items: chunk.flatMap(date => byDate.get(date)),
+                    record: list[0].record
+                });
+            }
         }
+        return groups;
+    }
 
-        const sortedDates = Array.from(datesToFetch).sort();
-        const startDate = sortedDates[0];
-        const endDate = sortedDates[sortedDates.length - 1];
+    /**
+     * Verify all eligible completed days.
+     * @param {object} [options]
+     * @param {Date} [options.now] fixed clock for tests
+     * @param {Function} [options.fetchActual] (lat, lon, start, end) => response
+     * @param {Array} [options.records] record list override for tests
+     * @param {object} [options.verifications] verification store override
+     */
+    async function verifyEligibleDays(options = {}) {
+        const now = options.now instanceof Date ? options.now : (options.now ? new Date(options.now) : new Date());
+        const fetchActual = options.fetchActual || ((lat, lon, start, end) => API.fetchActualWeather(lat, lon, start, end));
+        const records = options.records || Storage.getEligibleForecasts();
+        const verifications = options.verifications || Storage.getVerifications();
+        const candidates = getCandidates(records, verifications, now);
+        const summary = {
+            candidates: candidates.length,
+            verifiedThisRun: 0,
+            pending: 0,
+            unavailable: 0,
+            errors: []
+        };
+        if (candidates.length === 0) return summary;
 
-        console.log(`Fetching actual weather for ${startDate} -> ${endDate} (${sortedDates.length} days)`);
+        const groups = chunkByRange(candidates);
+        for (const group of groups) {
+            let data = null;
+            let fetchFailed = false;
+            try {
+                data = await fetchActual(group.record.lat, group.record.lon, group.start, group.end);
+            } catch (error) {
+                fetchFailed = true;
+                summary.errors.push(`${group.locationKey}: ${error.message || 'archive fetch failed'}`);
+            }
+            if (!data || !data.daily) {
+                summary.pending += group.items.length;
+                if (fetchFailed) summary.unavailable += group.items.length;
+                continue;
+            }
 
-        // Assume all historical forecasts are for the same location (Storage enforces that), use first record's coords
-        const location = history[0];
-        const allActualData = await API.fetchActualWeather(location.lat, location.lon, startDate, endDate);
-        if (!allActualData || !allActualData.daily) {
-            console.warn('No actual weather data received for batch range');
-            return [];
-        }
-
-        // Build map for quick lookup
-        const actualByDate = {};
-        const times = allActualData.daily.time || [];
-        const tempsMax = allActualData.daily.temperature_2m_max || [];
-        const tempsMin = allActualData.daily.temperature_2m_min || [];
-        const precips = allActualData.daily.precipitation_sum || [];
-
-        times.forEach((date, idx) => {
-            actualByDate[date] = {
-                tempMax: tempsMax[idx] != null ? tempsMax[idx] : null,
-                tempMin: tempsMin[idx] != null ? tempsMin[idx] : null,
-                precip: precips[idx] != null ? precips[idx] : null
-            };
-        });
-
-        // Now analyze each forecast using cached actuals
-        for (const forecast of history) {
-            const forecastDate = forecast.savedDate;
-            if (forecastDate >= today) continue;
-
-            console.log(`Analyzing forecast from ${forecastDate}...`);
-
-            const days = forecast.forecasts?.modelA?.days || [];
-            for (let dayIndex = 0; dayIndex < days.length; dayIndex++) {
-                const targetDate = days[dayIndex].date;
-                if (!targetDate || targetDate >= today) continue;
-
-                const actual = actualByDate[targetDate];
+            const fetchedAt = new Date().toISOString();
+            for (const item of group.items) {
+                const actual = Verification.extractActuals(data, item.date, fetchedAt);
                 if (!actual) {
-                    console.warn(`Missing actual weather for ${targetDate}`);
+                    summary.pending++;
                     continue;
                 }
-
-                try {
-                    const battle = await analyzeDayBattleWithActual(forecast, dayIndex, actual);
-                    if (battle) {
-                        console.log(`Battle result: ${battle.date} - Winner: ${battle.overallWinner}`);
-                        battles.push(battle);
-                    }
-                } catch (err) {
-                    console.warn(`Error analyzing ${targetDate}:`, err);
+                const result = Verification.evaluateDay(item.record, item.date, actual, now);
+                if (!result) {
+                    summary.pending++;
+                    continue;
                 }
+                Storage.saveVerification(item.record.id, item.date, result);
+                summary.verifiedThisRun++;
             }
         }
+        return summary;
+    }
 
-        console.log(`Battle analysis complete. Found ${battles.length} battles.`);
-        
-        // Sort battles by date (most recent first)
-        battles.sort((a, b) => new Date(b.date) - new Date(a.date));
-        
-        return battles;
+    function meanOf(values) {
+        const valid = values.filter(value => Verification.isFiniteNumber(value));
+        if (valid.length === 0) return null;
+        return valid.reduce((sum, value) => sum + value, 0) / valid.length;
     }
 
     /**
-     * Analyze a battle using pre-fetched actual weather data
-     * Avoids making an API call; returns the same structure as analyzeDayBattle
+     * Summarise stored verification results.
+     * Only days where BOTH models have a valid error are compared, broken
+     * down by lead time. Missing values are counted as excluded, never as a
+     * loss or as zero error.
      */
-    async function analyzeDayBattleWithActual(forecastRecord, targetDateIndex, actualWeather) {
-        if (!forecastRecord) {
-            console.warn('Missing forecast data');
-            return null;
-        }
+    function getSummary(options = {}) {
+        const now = options.now instanceof Date ? options.now : (options.now ? new Date(options.now) : new Date());
+        const records = Storage.getEligibleForecasts();
+        const verifications = Storage.getVerifications();
+        const results = Object.values(verifications)
+            .filter(result => result && result.schemaVersion === 1 && result.metrics)
+            .sort((a, b) => String(b.date).localeCompare(String(a.date)) ||
+                String(b.verifiedAt || '').localeCompare(String(a.verifiedAt || '')));
 
-        const forecasts = forecastRecord.forecasts;
-        if (!forecasts || !forecasts.modelA || !forecasts.modelB) {
-            console.warn('Invalid forecast structure', forecastRecord);
-            return null;
-        }
+        const metricKeys = ['tempMax', 'tempMin', 'precipAmount'];
+        const metrics = {};
+        for (const key of metricKeys) {
+            const rows = results.map(result => ({ result, metric: result.metrics[key] })).filter(row => row.metric);
+            const common = rows.filter(row => Verification.isFiniteNumber(row.metric.errors.A) && Verification.isFiniteNumber(row.metric.errors.B));
 
-        const predA = forecasts.modelA.days[targetDateIndex];
-        const predB = forecasts.modelB.days[targetDateIndex];
-        
-        if (!predA || !predB) {
-            console.warn(`Missing prediction at index ${targetDateIndex}`);
-            return null;
-        }
-
-        const targetDate = predA.date;
-
-        const actual = {
-            tempMax: actualWeather.tempMax,
-            tempMin: actualWeather.tempMin,
-            precip: actualWeather.precip
-        };
-
-        // Calculate errors for each metric
-        const errors = {
-            modelA: {
-                tempMax: calculateAccuracy(predA.tempMax, actual.tempMax),
-                tempMin: calculateAccuracy(predA.tempMin, actual.tempMin),
-                precip: calculateAccuracy(predA.precip, actual.precip)
-            },
-            modelB: {
-                tempMax: calculateAccuracy(predB.tempMax, actual.tempMax),
-                tempMin: calculateAccuracy(predB.tempMin, actual.tempMin),
-                precip: calculateAccuracy(predB.precip, actual.precip)
+            const byLeadMap = new Map();
+            for (const row of common) {
+                const lead = Verification.isFiniteNumber(row.result.leadDays) ? row.result.leadDays : 'unknown';
+                if (!byLeadMap.has(lead)) byLeadMap.set(lead, { leadDays: lead, a: [], b: [], count: 0 });
+                const bucket = byLeadMap.get(lead);
+                bucket.a.push(row.metric.errors.A);
+                bucket.b.push(row.metric.errors.B);
+                bucket.count++;
             }
-        };
+            const byLead = Array.from(byLeadMap.values())
+                .sort((x, y) => String(x.leadDays).localeCompare(String(y.leadDays)))
+                .map(bucket => ({
+                    leadDays: bucket.leadDays,
+                    count: bucket.count,
+                    unit: rows[0]?.metric.unit || null,
+                    a: meanOf(bucket.a),
+                    b: meanOf(bucket.b)
+                }));
 
-        // Determine winners for each metric
-        const winners = {
-            tempMax: determineWinner(errors.modelA.tempMax, errors.modelB.tempMax, 0.5),
-            tempMin: determineWinner(errors.modelA.tempMin, errors.modelB.tempMin, 0.5),
-            precip: determineWinner(errors.modelA.precip, errors.modelB.precip, 5)
-        };
+            metrics[key] = {
+                label: rows[0]?.metric.label || key,
+                unit: rows[0]?.metric.unit || null,
+                count: common.length,
+                excluded: rows.length - common.length,
+                a: meanOf(common.map(row => row.metric.errors.A)),
+                b: meanOf(common.map(row => row.metric.errors.B)),
+                byLead
+            };
+        }
 
-        // Calculate overall winner (best 2 out of 3)
-        const wins = { A: 0, B: 0, tie: 0 };
-        Object.values(winners).forEach(w => wins[w]++);
-        
-        let overallWinner = 'tie';
-        if (wins.A > wins.B) overallWinner = 'A';
-        else if (wins.B > wins.A) overallWinner = 'B';
-
+        const candidates = getCandidates(records, verifications, now);
         return {
-            date: targetDate,
-            forecastDate: forecastRecord.savedDate,
-            leadDays: targetDateIndex,
-            modelA: forecasts.modelA.name,
-            modelB: forecasts.modelB.name,
-            predicted: {
-                modelA: predA,
-                modelB: predB
-            },
-            actual,
-            errors,
-            winners,
-            overallWinner,
-            location: {
-                lat: forecastRecord.lat,
-                lon: forecastRecord.lon
-            }
+            verifiedDays: results.length,
+            totalRecords: records.length,
+            legacyRecords: Storage.getLegacyForecasts().length,
+            pendingCandidates: candidates.length,
+            metrics,
+            days: results,
+            latest: results[0] || null
         };
-    }
-
-    /**
-     * Calculate accuracy trends over time
-     * Returns summary statistics
-     */
-    function calculateTrends(battles) {
-        if (!battles || battles.length === 0) return null;
-
-        const stats = {
-            totalBattles: battles.length,
-            winsA: 0,
-            winsB: 0,
-            ties: 0,
-            avgErrorA: { tempMax: 0, tempMin: 0, precip: 0 },
-            avgErrorB: { tempMax: 0, tempMin: 0, precip: 0 },
-            battles: battles
-        };
-
-        let countTempMax = 0, countTempMin = 0, countPrecip = 0;
-
-        battles.forEach(battle => {
-            // Count wins
-            if (battle.overallWinner === 'A') stats.winsA++;
-            else if (battle.overallWinner === 'B') stats.winsB++;
-            else stats.ties++;
-
-            // Sum errors for averaging
-            if (battle.errors.modelA.tempMax !== null) {
-                stats.avgErrorA.tempMax += battle.errors.modelA.tempMax;
-                stats.avgErrorB.tempMax += battle.errors.modelB.tempMax;
-                countTempMax++;
-            }
-            if (battle.errors.modelA.tempMin !== null) {
-                stats.avgErrorA.tempMin += battle.errors.modelA.tempMin;
-                stats.avgErrorB.tempMin += battle.errors.modelB.tempMin;
-                countTempMin++;
-            }
-            if (battle.errors.modelA.precip !== null) {
-                stats.avgErrorA.precip += battle.errors.modelA.precip;
-                stats.avgErrorB.precip += battle.errors.modelB.precip;
-                countPrecip++;
-            }
-        });
-
-        // Calculate averages
-        if (countTempMax > 0) {
-            stats.avgErrorA.tempMax /= countTempMax;
-            stats.avgErrorB.tempMax /= countTempMax;
-        }
-        if (countTempMin > 0) {
-            stats.avgErrorA.tempMin /= countTempMin;
-            stats.avgErrorB.tempMin /= countTempMin;
-        }
-        if (countPrecip > 0) {
-            stats.avgErrorA.precip /= countPrecip;
-            stats.avgErrorB.precip /= countPrecip;
-        }
-
-        return stats;
     }
 
     return {
-        analyzeDayBattle,
-        analyzeAllBattles,
-        calculateTrends,
-        determineWinner
+        verifyEligibleDays,
+        getSummary,
+        getCandidates,
+        verificationKey
     };
 })();

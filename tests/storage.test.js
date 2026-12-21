@@ -1,0 +1,151 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createSandbox } = require('./helpers/load-module');
+
+function setup() {
+  const sandbox = createSandbox({ withLocalStorage: true });
+  sandbox.load('modules/verification.js');
+  sandbox.load('modules/storage.js');
+  return {
+    sandbox,
+    localStorage: sandbox.localStorage,
+    Storage: sandbox.get('Storage'),
+    Verification: sandbox.get('Verification')
+  };
+}
+
+function makeRecord(overrides = {}) {
+  return {
+    schemaVersion: 2,
+    id: overrides.id || 'rec-1',
+    savedDate: overrides.savedDate || '2026-01-02',
+    collectedAt: overrides.collectedAt || '2026-01-02T15:00:00.000Z',
+    lat: overrides.lat ?? 45.4215,
+    lon: overrides.lon ?? -75.6972,
+    location: {
+      key: overrides.locationKey || '45.422,-75.697',
+      lat: overrides.lat ?? 45.4215,
+      lon: overrides.lon ?? -75.6972,
+      timezone: 'America/Toronto'
+    },
+    forecasts: {
+      modelA: { id: 'gem_regional', name: 'GEM (Canada)', days: [] },
+      modelB: { id: 'ecmwf_ifs025', name: 'ECMWF (Euro)', days: [] }
+    },
+    simulation: false,
+    legacy: false,
+    ...overrides
+  };
+}
+
+test('v6 history is migrated as flagged legacy data and old wins are not carried forward', () => {
+  const { Storage, localStorage } = setup();
+  const legacy = {
+    savedDate: '2025-12-20',
+    lat: 45.42,
+    lon: -75.69,
+    forecasts: {
+      modelA: { name: 'GEM', days: [{ date: '2025-12-20', tempMax: 1, tempMin: -5, precip: 80 }] },
+      modelB: { name: 'ECMWF', days: [{ date: '2025-12-20', tempMax: 2, tempMin: -6, precip: 60 }] }
+    }
+  };
+  localStorage.setItem('history_v6', JSON.stringify([legacy]));
+  localStorage.setItem('scoreboard_v6', JSON.stringify({ a: 7, b: 4, start: '2025-12-01' }));
+  localStorage.setItem('last_scored_date_v6', '2025-12-21');
+
+  const history = Storage.getHistoricalForecasts();
+  assert.equal(history.length, 1);
+  assert.equal(history[0].legacy, true);
+  assert.equal(history[0].verificationEligible, false);
+  assert.equal(history[0].schemaVersion, 0);
+  assert.equal(history[0].forecasts.modelA.days[0].precip, 80); // original preserved, not reinterpreted
+  assert.equal(Storage.getHistoryCount(), 0);
+  assert.equal(Storage.getEligibleForecasts().length, 0);
+  assert.equal(Storage.getLegacyForecasts().length, 1);
+
+  // Original v6 data and scoreboard remain in localStorage for inspection.
+  assert.ok(localStorage.getItem('history_v6'));
+  assert.ok(localStorage.getItem('scoreboard_v6'));
+  const scoreboard = Storage.getScoreboard();
+  assert.equal(scoreboard.a, 0);
+  assert.equal(scoreboard.b, 0);
+  assert.equal(scoreboard.retired, true);
+
+  // Migration is idempotent.
+  Storage.migrateLegacyHistory();
+  assert.equal(Storage.getHistoricalForecasts().length, 1);
+});
+
+test('same-day snapshots from two locations both survive and are not overwritten', () => {
+  const { Storage } = setup();
+  assert.equal(Storage.saveForecastRecord(makeRecord({
+    id: 'ottawa-1', locationKey: '45.422,-75.697', lat: 45.4215, lon: -75.6972
+  })), true);
+  assert.equal(Storage.saveForecastRecord(makeRecord({
+    id: 'toronto-1', locationKey: '43.653,-79.383', lat: 43.6532, lon: -79.3832
+  })), true);
+
+  const all = Storage.getEligibleForecasts();
+  assert.equal(all.length, 2);
+  assert.ok(all.some(record => record.id === 'ottawa-1'));
+  assert.ok(all.some(record => record.id === 'toronto-1'));
+});
+
+test('a reload for the same location and collection date replaces only that day snapshot', () => {
+  const { Storage } = setup();
+  Storage.saveForecastRecord(makeRecord({ id: 'old', collectedAt: '2026-01-02T13:00:00.000Z' }));
+  Storage.saveForecastRecord(makeRecord({ id: 'new', collectedAt: '2026-01-02T19:00:00.000Z' }));
+  const all = Storage.getEligibleForecasts();
+  assert.equal(all.length, 1);
+  assert.equal(all[0].id, 'new');
+});
+
+test('a record with verification results is never overwritten by a fresh forecast', () => {
+  const { Storage } = setup();
+  Storage.saveForecastRecord(makeRecord({ id: 'verified-record' }));
+  Storage.saveVerification('verified-record', '2026-01-02', { schemaVersion: 1, value: 1 });
+  Storage.saveForecastRecord(makeRecord({ id: 'later-record' }));
+
+  const all = Storage.getEligibleForecasts();
+  assert.equal(all.length, 2);
+  assert.ok(all.some(record => record.id === 'verified-record'));
+  assert.ok(all.some(record => record.id === 'later-record'));
+  assert.equal(Storage.getVerification('verified-record', '2026-01-02').value, 1);
+});
+
+test('simulation records never enter live storage', () => {
+  const { Storage } = setup();
+  const saved = Storage.saveForecastRecord(makeRecord({ id: 'sim', simulation: true }));
+  assert.equal(saved, false);
+  assert.equal(Storage.getEligibleForecasts().length, 0);
+  assert.equal(Storage.getHistoricalForecasts().length, 0);
+});
+
+test('verification results round-trip by record id and date', () => {
+  const { Storage } = setup();
+  Storage.saveVerification('rec-1', '2026-01-02', { schemaVersion: 1, metrics: {} });
+  assert.equal(Storage.getVerification('rec-1', '2026-01-02').schemaVersion, 1);
+  assert.equal(Storage.getVerification('rec-1', '2026-01-03'), null);
+  assert.equal(Object.keys(Storage.getVerifications()).length, 1);
+});
+
+test('corrupt stored JSON is handled without throwing', () => {
+  const { Storage, localStorage } = setup();
+  localStorage.setItem('history_v7', '{not json');
+  assert.deepEqual(Array.from(Storage.getHistoricalForecasts()).length, 0);
+  assert.deepEqual(Object.keys(Storage.getVerifications()), []);
+});
+
+test('clearAll removes new and legacy keys', () => {
+  const { Storage, localStorage } = setup();
+  localStorage.setItem('history_v6', '[]');
+  localStorage.setItem('scoreboard_v6', '{}');
+  Storage.saveLocation(45, -75, 'Ottawa');
+  Storage.clearAll();
+  assert.equal(localStorage.getItem('history_v7'), null);
+  assert.equal(localStorage.getItem('verifications_v7'), null);
+  assert.equal(localStorage.getItem('scoreboard_v6'), null);
+  assert.equal(localStorage.getItem('user_loc_v6'), null);
+});

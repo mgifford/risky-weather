@@ -1,0 +1,431 @@
+'use strict';
+
+/**
+ * Browser regression test. Serves the static app under a GitHub-Pages-style
+ * subpath and mocks all remote services with Playwright routes (no live
+ * weather API is used). Run with: node --test tests/browser.test.js
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { chromium } = require('playwright');
+
+const ROOT = path.resolve(__dirname, '..');
+const PREFIX = '/risky-weather/';
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.yml': 'text/yaml; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.ico': 'image/x-icon',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.webmanifest': 'application/manifest+json'
+};
+
+function startStaticServer() {
+  return new Promise(resolve => {
+    const server = http.createServer(async (req, res) => {
+      try {
+        const url = new URL(req.url, 'http://localhost');
+        if (!url.pathname.startsWith(PREFIX)) {
+          res.statusCode = 404;
+          res.end('not found');
+          return;
+        }
+        let rel = decodeURIComponent(url.pathname.slice(PREFIX.length));
+        if (!rel || rel.endsWith('/')) rel += 'index.html';
+        const file = path.resolve(ROOT, rel);
+        if (file !== ROOT && !file.startsWith(ROOT + path.sep)) {
+          res.statusCode = 403;
+          res.end('forbidden');
+          return;
+        }
+        const buffer = await fs.readFile(file);
+        res.statusCode = 200;
+        res.setHeader('Content-Type', MIME[path.extname(file)] || 'application/octet-stream');
+        res.setHeader('Cache-Control', 'no-store');
+        res.end(buffer);
+      } catch (error) {
+        res.statusCode = 404;
+        res.end('not found');
+      }
+    });
+    server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port }));
+  });
+}
+
+function datesFrom(startDate, count = 7) {
+  const start = new Date(startDate + 'T00:00:00Z');
+  return Array.from({ length: count }, (_, i) => {
+    const d = new Date(start);
+    d.setUTCDate(d.getUTCDate() + i);
+    return d.toISOString().slice(0, 10);
+  });
+}
+
+function datesFromToday(count = 7) {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date());
+  return datesFrom(today, count);
+}
+
+function forecastPayload(startDate = null) {
+  const time = startDate ? datesFrom(startDate, 7) : datesFromToday(7);
+  const modelA = 'ecmwf_ifs025';
+  const modelB = 'gfs_seamless';
+  const daily = { time };
+  const base = {
+    temperature_2m_max: [7, 8, 9, 8, 7, 6, 5],
+    temperature_2m_min: [2, 2, 3, 4, 3, 2, 1],
+    precipitation_probability_max: [20, 30, 40, 35, 25, 15, 10],
+    precipitation_sum: [0, 1.2, 2.4, 0.5, 0, 0, 0],
+    snowfall_sum: [0, 0, 0, 0, 0, 0, 0],
+    windspeed_10m_max: [12, 14, 16, 15, 13, 11, 10],
+    windgusts_10m_max: [22, 24, 28, 26, 23, 20, 18],
+    weather_code: [1, 2, 3, 61, 2, 1, 0]
+  };
+  for (const [field, values] of Object.entries(base)) {
+    daily[`${field}_${modelA}`] = values.slice();
+    daily[`${field}_${modelB}`] = values.map((value, index) => value + (index === 3 ? 1 : 0));
+  }
+  return { timezone: 'Europe/London', daily };
+}
+
+async function installRoutes(page, options = {}) {
+  await page.route('**/*', async route => {
+    const requestUrl = new URL(route.request().url());
+    const host = requestUrl.hostname;
+    if (host === '127.0.0.1' || host === 'localhost') return route.continue();
+    if (host === 'api.open-meteo.com' && requestUrl.pathname.includes('/v1/forecast')) {
+      const params = requestUrl.searchParams;
+      if (params.has('current')) {
+        return route.fulfill({
+          json: {
+            timezone: 'Europe/London',
+            current: {
+              time: new Date().toISOString(), temperature_2m: 9, weather_code: 1,
+              relative_humidity_2m: 80, apparent_temperature: 7, precipitation: 0, wind_speed_10m: 8
+            }
+          }
+        });
+      }
+      if (params.has('models') && params.has('daily')) {
+        const start = options.getForecastStart && options.getForecastStart();
+        return route.fulfill({ json: forecastPayload(start) });
+      }
+    }
+    if (host === 'geocoding-api.open-meteo.com') {
+      return route.fulfill({ json: { results: [] } });
+    }
+    if (host === 'archive-api.open-meteo.com') {
+      if (options.onArchive) return options.onArchive(route, requestUrl);
+      return route.fulfill({ json: { daily: { time: [] } } });
+    }
+    if (host === 'ipwho.is') {
+      return route.fulfill({ json: {} });
+    }
+    if (host.endsWith('open-meteo.com')) {
+      return route.fulfill({ json: {} });
+    }
+    // Unexpected third-party call: fail loudly in the test output.
+    return route.abort();
+  });
+}
+
+test('GitHub Pages subpath: the page loads, renders forecast data, saves a v2 record, and reload is idempotent', async t => {
+  const { server, port } = await startStaticServer();
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  t.after(async () => { await browser.close(); server.close(); });
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await context.newPage();
+  const pageErrors = [];
+  const consoleErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
+  await installRoutes(page);
+
+  const url = `http://127.0.0.1:${port}${PREFIX}?lat=51.5074&lon=-0.1278&blocks=education`;
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#forecast-list tr', { timeout: 15000 });
+  await page.waitForFunction(() =>
+    document.querySelectorAll('#forecast-list tr').length === 7 &&
+    document.getElementById('label-model-a').textContent.includes('ECMWF')
+  , null, { timeout: 15000 });
+
+  const initial = await page.evaluate(() => ({
+    title: document.title,
+    caption: document.querySelector('#seven-day caption')?.textContent || '',
+    modelA: document.getElementById('label-model-a').textContent,
+    modelB: document.getElementById('label-model-b').textContent,
+    rows: document.querySelectorAll('#forecast-list tr').length,
+    battle: document.getElementById('battle-history-section').textContent,
+    alertSectionState: document.getElementById('weather-alerts-section')?.dataset.state,
+    alertsText: document.getElementById('alerts-content').textContent,
+    history: JSON.parse(localStorage.getItem('history_v7') || '[]'),
+    scoreboardV7: localStorage.getItem('scoreboard_v7'),
+    verificationCount: Object.keys(JSON.parse(localStorage.getItem('verifications_v7') || '{}')).length
+  }));
+
+  assert.equal(initial.modelA, 'ECMWF (Euro)');
+  assert.equal(initial.modelB, 'GFS (USA)');
+  assert.equal(initial.rows, 7);
+  assert.match(initial.caption, /maximum hourly precipitation probability/i);
+  assert.match(initial.battle, /No verified forecasts yet/);
+  assert.doesNotMatch(initial.battle, /🏆/); // no overall-winner banner is reintroduced
+  assert.equal(initial.alertSectionState, 'unsupported');
+  assert.match(initial.alertsText, /does not have an official alerts integration/i);
+  assert.match(initial.alertsText, /not a statement that no alerts are in effect/i);
+  assert.equal(initial.history.length, 1);
+  assert.equal(initial.history[0].schemaVersion, 2);
+  assert.equal(initial.history[0].timezone, 'Europe/London');
+  assert.equal(initial.history[0].forecasts.modelA.id, 'ecmwf_ifs025');
+  assert.ok(initial.history[0].forecasts.modelA.days[0].precipProbabilityMax === 20);
+  assert.ok(initial.history[0].forecasts.modelA.days[0].precipAmount === 0);
+  assert.equal(initial.verificationCount, 0);
+  assert.equal(initial.scoreboardV7, null);
+  assert.deepEqual(pageErrors, []);
+  assert.deepEqual(consoleErrors, []);
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() =>
+    document.querySelectorAll('#forecast-list tr').length === 7
+  , null, { timeout: 15000 });
+  const afterReload = await page.evaluate(() => ({
+    history: JSON.parse(localStorage.getItem('history_v7') || '[]'),
+    verificationCount: Object.keys(JSON.parse(localStorage.getItem('verifications_v7') || '{}')).length
+  }));
+  assert.equal(afterReload.history.length, 1, 'reload must replace today\'s same-location snapshot, not add duplicates');
+  assert.equal(afterReload.verificationCount, 0);
+});
+
+test('DOM safety: markup-like text from geocoder, history and feeds is displayed as text, not executed', async t => {
+  const { server, port } = await startStaticServer();
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  t.after(async () => { await browser.close(); server.close(); });
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await context.newPage();
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await installRoutes(page);
+
+  await page.goto(`http://127.0.0.1:${port}${PREFIX}?lat=51.5074&lon=-0.1278&blocks=education`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+  await page.evaluate(() => { window.__xss = 0; });
+
+  const payload = '<img src=x onerror="window.__xss=1">';
+  const city = await page.evaluate((markup) => {
+    UI.displayCityResults([{ name: markup, region: '<b>R</b>', country: '<svg onload="window.__xss=2">', lat: 1, lon: 2 }], () => {});
+    const list = document.getElementById('city-search-results');
+    return {
+      hasMarkupElements: !!list.querySelector('img, svg, b'),
+      text: list.textContent,
+      xss: window.__xss
+    };
+  }, payload);
+  assert.equal(city.hasMarkupElements, false);
+  assert.equal(city.xss, 0);
+  assert.ok(city.text.includes(payload));
+
+  const history = await page.evaluate((markup) => {
+    UI.renderHistoryEvent({ event: markup, formattedDate: '1 January 2026', link: 'javascript:window.__xss=3' });
+    const content = document.getElementById('history-content');
+    return {
+      hasMarkupElements: !!content.querySelector('img'),
+      hasJavascriptLink: !!content.querySelector('a[href^="javascript:"]'),
+      text: content.textContent,
+      xss: window.__xss
+    };
+  }, payload);
+  assert.equal(history.hasMarkupElements, false);
+  assert.equal(history.hasJavascriptLink, false);
+  assert.equal(history.xss, 0);
+  assert.ok(history.text.includes(payload));
+
+  const alerts = await page.evaluate((markup) => {
+    UI.renderAlerts({
+      state: 'active',
+      alerts: [{ title: markup, summary: '<script>window.__xss=4</script>', link: 'javascript:window.__xss=5', updated: new Date().toISOString() }],
+      feedTitle: markup,
+      feedUpdatedAt: new Date().toISOString(),
+      fetchedAt: new Date().toISOString(),
+      sourceName: 'Environment Canada',
+      sourceUrl: 'https://weather.gc.ca/'
+    });
+    const content = document.getElementById('alerts-content');
+    const result = {
+      hasMarkupElements: !!content.querySelector('img, script, svg'),
+      hasJavascriptLink: !!content.querySelector('a[href^="javascript:"]'),
+      text: content.textContent,
+      xss: window.__xss
+    };
+    UI.renderAlerts({ state: 'unavailable', reason: 'Environment Canada returned HTTP 404.', officialUrl: 'https://weather.gc.ca/' });
+    result.unavailableText = document.getElementById('alerts-content').textContent;
+    result.unavailableHasOfficialLink = !!content.querySelector('a[href="https://weather.gc.ca/"]');
+    return result;
+  }, payload);
+  assert.equal(alerts.hasMarkupElements, false);
+  assert.equal(alerts.hasJavascriptLink, false);
+  assert.equal(alerts.xss, 0);
+  assert.ok(alerts.text.includes(payload));
+  assert.match(alerts.unavailableText, /cannot tell whether alerts are in effect/i);
+  assert.equal(alerts.unavailableHasOfficialLink, true);
+
+  const alertStates = await page.evaluate(() => {
+    const content = document.getElementById('alerts-content');
+    const now = new Date().toISOString();
+    const read = () => content.textContent;
+    const result = {};
+
+    UI.renderAlerts({ state: 'loading' });
+    result.loading = read();
+    UI.renderAlerts({
+      state: 'none', feedUpdatedAt: now, fetchedAt: now,
+      feedTitle: 'Ottawa - Weather Alert - Environment Canada',
+      sourceUrl: 'https://weather.gc.ca/'
+    });
+    result.none = read();
+    result.noneHasOfficialLink = !!content.querySelector('a[href="https://weather.gc.ca/"]');
+    UI.renderAlerts({
+      state: 'stale', staleKind: 'none', feedUpdatedAt: now, fetchedAt: now,
+      alerts: [], feedTitle: 'Ottawa - Weather Alert - Environment Canada',
+      sourceUrl: 'https://weather.gc.ca/'
+    });
+    result.stale = read();
+    UI.renderAlerts({ state: 'unsupported', officialUrl: 'https://weather.gc.ca/' });
+    result.unsupported = read();
+    return result;
+  });
+  assert.match(alertStates.loading, /checking environment canada alerts/i);
+  assert.match(alertStates.none, /reports no watches or warnings in effect/i);
+  assert.equal(alertStates.noneHasOfficialLink, true);
+  assert.match(alertStates.stale, /stale/i);
+  assert.match(alertStates.unsupported, /does not have an official alerts integration/i);
+
+  const cache = await page.evaluate((markup) => {
+    localStorage.setItem('user_loc_v6', JSON.stringify({ city: markup, lat: 1, lon: 2, ip: markup }));
+    UI.showCacheInspector();
+    const content = document.getElementById('cache-content');
+    return {
+      hasMarkupElements: !!content.querySelector('img'),
+      text: content.textContent,
+      xss: window.__xss
+    };
+  }, payload);
+  assert.equal(cache.hasMarkupElements, false);
+  assert.equal(cache.xss, 0);
+  assert.ok(cache.text.includes(payload));
+  assert.deepEqual(pageErrors, []);
+});
+
+test('climate blocks load without errors and show labelled illustrative summaries', async t => {
+  const { server, port } = await startStaticServer();
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  t.after(async () => { await browser.close(); server.close(); });
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+
+  const blocks = [
+    ['carbon', '#carbon-estimate-summary', '#carbon-countdown'],
+    ['carbon-live', '#carbon-live-estimate-summary', '#carbon-live-countdown'],
+    ['warming', '#warming-summary', '#warming-counter'],
+    ['emissions', '#emissions-summary', '#emissions-counter']
+  ];
+
+  for (const [block, summarySelector, counterSelector] of blocks) {
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await installRoutes(page);
+    await page.goto(`http://127.0.0.1:${port}${PREFIX}?lat=51.5074&lon=-0.1278&blocks=${block}`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector(summarySelector, { timeout: 15000 });
+    await page.waitForFunction(selector => {
+      const el = document.querySelector(selector);
+      return el && el.textContent.trim().length > 20;
+    }, summarySelector, { timeout: 15000 });
+    const summary = await page.locator(summarySelector).textContent();
+    assert.match(summary, /illustrat|unverified|not a current/i, `${block} summary must state its estimate status`);
+    assert.equal(await page.locator(counterSelector).getAttribute('aria-hidden'), 'true');
+    assert.equal(await page.locator('.climate-summary').count(), 1);
+    assert.deepEqual(errors, [], `${block} should not throw`);
+    await page.close();
+  }
+});
+
+
+test('mocked browser revisit: previous eligible forecast is verified once and refresh does not double-count', async t => {
+  const { server, port } = await startStaticServer();
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  t.after(async () => { await browser.close(); server.close(); });
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await context.newPage();
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+
+  let forecastStart = '2026-01-01';
+  const verificationFetches = [];
+  await installRoutes(page, {
+    getForecastStart: () => forecastStart,
+    onArchive: (route, requestUrl) => {
+      const start = requestUrl.searchParams.get('start_date');
+      const end = requestUrl.searchParams.get('end_date');
+      if (start === end && start === '2026-01-01') {
+        verificationFetches.push([start, end]);
+        return route.fulfill({
+          json: {
+            daily: {
+              time: ['2026-01-01'],
+              temperature_2m_max: [7], temperature_2m_min: [2],
+              precipitation_sum: [1.2], rain_sum: [1.2], snowfall_sum: [0]
+            }
+          }
+        });
+      }
+      return route.fulfill({ json: { daily: { time: [] } } });
+    }
+  });
+
+  await page.clock.install({ time: new Date('2026-01-01T15:00:00Z') });
+  const base = `http://127.0.0.1:${port}${PREFIX}?lat=51.5074&lon=-0.1278&blocks=education`;
+  await page.goto(base, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() =>
+    document.querySelectorAll('#forecast-list tr').length === 7 &&
+    document.getElementById('battle-history-section').textContent.includes('No verified forecasts yet')
+  , null, { timeout: 15000 });
+  const day1Stored = await page.evaluate(() => JSON.parse(localStorage.getItem('history_v7') || '[]').length);
+  assert.equal(day1Stored, 1);
+  assert.equal(verificationFetches.length, 0);
+
+  // Next local day: reload. The older record's Jan 1 prediction must now be verified.
+  await page.clock.setSystemTime(new Date('2026-01-02T15:00:00Z'));
+  forecastStart = '2026-01-02';
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() =>
+    document.getElementById('battle-history-section').textContent.includes('Verified forecast days: 1')
+  , null, { timeout: 15000 });
+  const afterDay2 = await page.evaluate(() => ({
+    records: JSON.parse(localStorage.getItem('history_v7') || '[]').length,
+    results: Object.keys(JSON.parse(localStorage.getItem('verifications_v7') || '{}'))
+  }));
+  assert.equal(afterDay2.records, 2);
+  assert.equal(afterDay2.results.length, 1);
+  assert.equal(verificationFetches.length, 1);
+  assert.match(afterDay2.results[0], /2026-01-01$/);
+
+  // Refresh on the same day: no new archive fetch, no duplicate verification.
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() =>
+    document.getElementById('battle-history-section').textContent.includes('Verified forecast days: 1')
+  , null, { timeout: 15000 });
+  const afterRefresh = await page.evaluate(() => ({
+    records: JSON.parse(localStorage.getItem('history_v7') || '[]').length,
+    results: Object.keys(JSON.parse(localStorage.getItem('verifications_v7') || '{}')).length
+  }));
+  assert.equal(afterRefresh.records, 2);
+  assert.equal(afterRefresh.results, 1);
+  assert.equal(verificationFetches.length, 1);
+  assert.deepEqual(pageErrors, []);
+});

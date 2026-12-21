@@ -41,7 +41,7 @@ const I18n = (() => {
             'ui.wind': 'Wind',
             'ui.precipitation': 'Precipitation',
             'ui.sevenDay': '📅 7-Day Competition',
-            'ui.yesterday': '🔍 Yesterday\'s Result',
+            'ui.yesterday': '🔍 Latest verified forecast',
             'ui.climateContext': '🌍 Climate Context',
             'ui.education': 'Understanding Weather & Risk',
             'ui.loadingLesson': 'Loading lesson...',
@@ -70,7 +70,7 @@ const I18n = (() => {
             'ui.gdacsTitle': 'Global Disasters (GDACS)',
             'ui.gdacsSource': 'Source: GDACS RSS (last 7 days)',
             'ui.uncertaintyTitle': '🎯 Understanding Model Disagreement',
-            'ui.uncertaintyDescription': 'When models disagree significantly, forecast uncertainty is <strong>high</strong>. Look for 🤔 (high uncertainty) or 🔀 (moderate uncertainty) icons next to days below.',
+            'ui.uncertaintyDescription': 'These labels describe the spread between two model outputs for the same day. They are not a confidence score, a probability, or a guarantee of accuracy. Missing data is shown as not comparable. Agreement does not guarantee accuracy: models can share inputs, assumptions and errors.',
             'ui.resetLocation': 'Reset Location & History',
             'ui.refreshLocation': '🔄 Refresh Location',
             'ui.viewCache': '📋 View Cache',
@@ -93,7 +93,7 @@ const I18n = (() => {
             // Data units
             'unit.celsius': '°C',
             'unit.percent': '%',
-            'unit.rainRisk': '{0}% Chance of precipitation',
+            'unit.rainRisk': 'Max {0}% hourly precipitation probability',
 
             // Cache Inspector
             'cache.title': '📋 Cache Inspector',
@@ -142,11 +142,11 @@ const I18n = (() => {
             'table.rain': 'Rain %',
 
             // Precipitation legend
-            'rain.legendTitle': 'Chance of precipitation',
-            'rain.lowRisk': 'Unlikely',
-            'rain.moderateRisk': 'Possible',
-            'rain.highRisk': 'Likely',
-            'rain.veryHighRisk': 'Very Likely',
+            'rain.legendTitle': 'Maximum hourly precipitation probability',
+            'rain.lowRisk': 'Low',
+            'rain.moderateRisk': 'Moderate',
+            'rain.highRisk': 'High',
+            'rain.veryHighRisk': 'Very high',
 
             // Weather conditions
             'weather.clear': 'Clear',
@@ -219,7 +219,7 @@ const I18n = (() => {
             'ui.wind': 'Vent',
             'ui.precipitation': 'Précipitations',
             'ui.sevenDay': '📅 Compétition de 7 jours',
-            'ui.yesterday': '🔍 Résultat d\'hier',
+            'ui.yesterday': '🔍 Dernière prévision vérifiée',
             'ui.climateContext': '🌍 Contexte climatique',
             'ui.education': 'Comprendre la météo et le risque',
             'ui.loadingLesson': 'Chargement de la leçon...',
@@ -248,7 +248,7 @@ const I18n = (() => {
             'ui.gdacsTitle': 'Catastrophes mondiales (GDACS)',
             'ui.gdacsSource': 'Source : RSS GDACS (7 derniers jours)',
             'ui.uncertaintyTitle': '🎯 Comprendre le désaccord des modèles',
-            'ui.uncertaintyDescription': 'Lorsque les modèles sont en désaccord significatif, l\'incertitude des prévisions est <strong>élevée</strong>. Recherchez les icônes 🤔 (incertitude élevée) ou 🔀 (incertitude modérée) à côté des jours ci-dessous.',
+            'ui.uncertaintyDescription': 'Ces étiquettes décrivent l\'écart entre deux sorties de modèles pour le même jour. Ce n\'est pas un indice de confiance, une probabilité ni une garantie d\'exactitude. Les données manquantes sont indiquées comme non comparables. Un accord n\'est pas une preuve d\'exactitude : les modèles peuvent partager les mêmes données, hypothèses et erreurs.',
             'ui.resetLocation': 'Réinitialiser l\'emplacement et l\'historique',
             'ui.refreshLocation': '🔄 Rafraîchir l\'emplacement',
             'ui.viewCache': '📋 Afficher le cache',
@@ -271,7 +271,7 @@ const I18n = (() => {
             // Unités de données
             'unit.celsius': '°C',
             'unit.percent': '%',
-            'unit.rainRisk': '{0}% Pluie',
+            'unit.rainRisk': 'Probabilité horaire max. {0}%',
 
             // Inspecteur de cache
             'cache.title': '📋 Inspecteur de cache',
@@ -320,11 +320,11 @@ const I18n = (() => {
             'table.rain': 'Pluie %',
 
             // Légende de probabilité de précipitations
-            'rain.legendTitle': 'Risque de précipitations',
-            'rain.lowRisk': 'Peu probable',
-            'rain.moderateRisk': 'Possible',
-            'rain.highRisk': 'Probable',
-            'rain.veryHighRisk': 'Très probable',
+            'rain.legendTitle': 'Probabilité horaire maximale de précipitations',
+            'rain.lowRisk': 'Faible',
+            'rain.moderateRisk': 'Modérée',
+            'rain.highRisk': 'Élevée',
+            'rain.veryHighRisk': 'Très élevée',
 
             // Conditions météorologiques
             'weather.clear': 'Dégagé',

@@ -160,32 +160,66 @@ const RSS = (() => {
             return;
         }
 
-        let html = `<ul style="list-style: none; padding: 0; margin: 0;">`;
-        items.forEach(item => {
-            html += `
-                <li style="margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid #edf2f7;">
-                    <a href="${item.link}" target="_blank" style="text-decoration: none; color: var(--text); font-weight: 600; display: block; margin-bottom: 4px;">
-                        ${item.title}
-                    </a>
-                    <div style="font-size: 0.75rem; color: var(--subtext);">
-                        ${item.date} • <a href="${item.link}" target="_blank" style="color: var(--highlight);">Read more &rarr;</a>
-                    </div>
-                </li>
-            `;
-        });
-        html += `</ul>`;
-        
-        // Add "More from source" link
-        html += `
-            <div style="text-align: right; margin-top: 10px; font-size: 0.8rem;">
-                <a href="${feedConfig.url.replace('/feed/', '').replace('/rss.xml', '')}" target="_blank" style="color: var(--highlight); text-decoration: underline;">
-                    More from ${feedConfig.name}
-                </a>
-            </div>
-        `;
-
+        // Build the list with DOM methods: feed titles and links are external
+        // data and must never be interpreted as HTML.
+        contentDiv.textContent = '';
         contentDiv.style.display = 'block';
-        contentDiv.innerHTML = html;
+        const list = document.createElement('ul');
+        list.style.cssText = 'list-style: none; padding: 0; margin: 0;';
+
+        const safeHttpUrl = href => {
+            try {
+                const parsed = new URL(href, window.location.href);
+                return (parsed.protocol === 'https:' || parsed.protocol === 'http:') ? parsed.href : null;
+            } catch (error) {
+                return null;
+            }
+        };
+
+        for (const item of items) {
+            const li = document.createElement('li');
+            li.style.cssText = 'margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid #edf2f7;';
+            const href = safeHttpUrl(item.link);
+            const titleEl = href ? document.createElement('a') : document.createElement('span');
+            if (href) {
+                titleEl.href = href;
+                titleEl.target = '_blank';
+                titleEl.rel = 'noopener noreferrer';
+            }
+            titleEl.textContent = item.title;
+            titleEl.style.cssText = 'text-decoration: none; color: var(--text); font-weight: 600; display: block; margin-bottom: 4px;';
+            li.appendChild(titleEl);
+
+            const meta = document.createElement('div');
+            meta.style.cssText = 'font-size: 0.75rem; color: var(--subtext);';
+            meta.appendChild(document.createTextNode(item.date + ' • '));
+            if (href) {
+                const more = document.createElement('a');
+                more.href = href;
+                more.target = '_blank';
+                more.rel = 'noopener noreferrer';
+                more.textContent = 'Read more →';
+                more.style.cssText = 'color: var(--highlight);';
+                meta.appendChild(more);
+            }
+            li.appendChild(meta);
+            list.appendChild(li);
+        }
+        contentDiv.appendChild(list);
+
+        const moreSourceUrl = safeHttpUrl(feedConfig.url.replace('/feed/', '').replace('/rss.xml', ''));
+        const moreWrap = document.createElement('div');
+        moreWrap.style.cssText = 'text-align: right; margin-top: 10px; font-size: 0.8rem;';
+        if (moreSourceUrl) {
+            const moreLink = document.createElement('a');
+            moreLink.href = moreSourceUrl;
+            moreLink.target = '_blank';
+            moreLink.rel = 'noopener noreferrer';
+            moreLink.textContent = `More from ${feedConfig.name}`;
+            moreLink.style.cssText = 'color: var(--highlight); text-decoration: underline;';
+            moreWrap.appendChild(moreLink);
+            contentDiv.appendChild(moreWrap);
+        }
     }
 
     return {
