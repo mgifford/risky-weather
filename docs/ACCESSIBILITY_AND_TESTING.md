@@ -33,7 +33,7 @@ scheme changes and aria-pressed state. The projections browser test covers
 explicit loading (no climate request before the button), three-model table
 equivalent, aria-hidden chart, unit switching and an axe scan. Model-selector browser coverage checks
 labelled model selects, unavailable and duplicate options, URL/share state,
-switch requests, cache/history updates and the default reset.
+switch requests, cache/history updates and the default reset. A keyboard browser test opens the cache inspector with Enter, asserts the heading receives focus, keeps Tab inside the native modal, closes with Escape and the close button, restores focus to the opener and reopens successfully.
 
 Automation catches only a subset of accessibility issues. It does not test:
 

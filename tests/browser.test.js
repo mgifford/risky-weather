@@ -1093,3 +1093,37 @@ test('provenance UI: GEM fallback is shown in the correct model column in both m
     assert.equal(otherModel.days[1].provenance.tempMax.actualSourceModelId, otherModel.id);
   }
 });
+
+test('cache inspector is a keyboard modal: focus enters, Tab stays inside, Escape and close restore the opener', async t => {
+  const { server, port } = await startStaticServer();
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); server.close(); });
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await context.newPage();
+  await installRoutes(page);
+  await page.goto(`http://127.0.0.1:${port}${PREFIX}?lat=51.5074&lon=-0.1278&blocks=education`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+
+  await page.focus('#view-cache-btn');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.getElementById('cache-modal').open === true);
+  assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'cache-modal-title');
+  assert.equal(await page.locator('#cache-modal').getAttribute('role'), null, 'native dialog supplies the dialog role');
+
+  for (let i = 0; i < 5; i++) {
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => Boolean(document.activeElement.closest('#cache-modal'))), true, `Tab ${i + 1} stayed in the modal`);
+  }
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.getElementById('cache-modal').open === false);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'view-cache-btn');
+
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.getElementById('cache-modal').open === true);
+  await page.click('#close-cache-btn');
+  await page.waitForFunction(() => document.getElementById('cache-modal').open === false);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'view-cache-btn');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.getElementById('cache-modal').open === true);
+  assert.equal(await page.getAttribute('#cache-modal', 'aria-labelledby'), 'cache-modal-title');
+});

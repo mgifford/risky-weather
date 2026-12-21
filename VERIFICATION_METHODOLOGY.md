@@ -406,7 +406,7 @@ npm run test:all      # all of the above
 ```
 
 Results on 2026-12-21 (Node v22.23.5): `npm test` = 137 tests, 137 pass;
-`npm run test:e2e` = 16 tests, 16 pass. Re-run rather than trusting these
+`npm run test:e2e` = 17 tests, 17 pass. Re-run rather than trusting these
 numbers after changes.
 
 Unit test groups:
