@@ -9,6 +9,7 @@ function setupApi() {
   const sandbox = createSandbox({
     globals: { fetch: (...args) => fetchHandler(...args) }
   });
+  sandbox.load('modules/model_registry.js');
   sandbox.load('modules/api.js');
   return {
     API: sandbox.get('API'),
