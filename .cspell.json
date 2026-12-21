@@ -13,6 +13,7 @@
     "ECMWF",
     "Friedlingstein",
     "GDACS",
+    "GEPS",
     "Geolocation",
     "HRDPS",
     "IPCC",
@@ -24,14 +25,18 @@
     "Nominatim",
     "Nonhydrostatic",
     "RDPS",
+    "RRFS",
     "UKMO",
     "WCAG",
+    "WEATHERNEXT",
     "actuals",
     "allorigins",
+    "backtesting",
     "behavior",
     "behaviour",
     "climateactiontracker",
     "codetabs",
+    "dewpoint",
     "dialogs",
     "geolocation",
     "ipwho",
@@ -50,7 +55,9 @@
     "tmin",
     "triaging",
     "unscored",
+    "unsuffixed",
     "vendored",
-    "vendoring"
+    "vendoring",
+    "weathernext"
   ]
 }
