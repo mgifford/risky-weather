@@ -8,7 +8,7 @@ only. Checked 2026-12-21 against the code and provider documentation.
 
 | Service | Endpoint and purpose | Essential? | Trigger | Failure shown as |
 |---|---|---|---|---|
-| Open-Meteo Forecast API | `https://api.open-meteo.com/v1/forecast` for current conditions and the two-model daily forecast (temperature max/min, precipitation amount, snowfall, maximum hourly precipitation probability, wind, weather code). No key. | Yes for the forecast | Page load for the selected location. Canada also makes one GEM Global request only when GEM Regional is the first model. | A visible forecast error row plus official links. Current-conditions failure leaves the forecast usable. |
+| Open-Meteo Forecast API | `https://api.open-meteo.com/v1/forecast` for current conditions and the two-model daily forecast (temperature max/min, precipitation amount, snowfall, maximum hourly precipitation probability, wind, weather code). No key. | Yes for the forecast | Page load for the selected location. If a requested GEM Regional column has a missing field, at most one GEM Global fallback request follows, whichever column it occupies. | A visible forecast error row plus official links. Current-conditions failure leaves the forecast usable. |
 | Open-Meteo Historical Weather API | `https://archive-api.open-meteo.com/v1/archive` for verification observations (temperature max/min, precipitation, rain, snowfall) and optional normals and warming stripes. No forecast-only probability field is requested. | Verification is a core Phase 0 feature; normals and stripes are optional | Verification after a local day ends; normals after the forecast is shown; stripes only when that optional block is selected. | Missing/late data stays pending. Normals fail quietly without blocking the forecast. Rate-limit 429 is explicit for stripes and does not become dry weather. |
 | Open-Meteo Geocoding | `https://geocoding-api.open-meteo.com/v1/search` for manual city search and for a legacy city-only share URL. | Optional | When the user types a city (debounced), or a city-only shared URL is opened. | No result or an error message in the search area; the current view stays usable. |
 | Open-Meteo reverse geocoding (via `getCityName`) | Names coordinates after a user grants device location. | Optional | Only after the user presses the explicit device-location action and the browser grants it. | Falls back to the label "Your location". |
@@ -37,6 +37,31 @@ retained only for Canada-specific alert/almanac links when country metadata is
 absent. Labels, colour tokens and the GEM Global fallback merge are driven by
 the registry. The app still asks for the same eight daily variables and does
 not add WeatherNext or ensemble members to the default request.
+
+### Forecast response key and provenance contract
+
+Open-Meteo returns suffixed keys (`temperature_2m_max_gem_regional`) when a
+multi-model request is made. A single-model response, as used for the GEM
+Global fallback, uses the unsuffixed key (`temperature_2m_max`). The adapter
+accepts the unsuffixed form only for a single requested model, rejects an
+ambiguous response containing both forms, validates unique ISO dates, array
+lengths, response timezone and canonical units for every non-null series, and
+turns invalid non-finite values into null with an `unknown` provenance reason.
+
+`data.provenance` schema 1 is keyed as
+`byModel[requestedModelId][localDate][normalizedMetric]`. Entries carry
+requested and actual source model ids (or null for missing/provider-derived
+probability), provider, kind, reason, collection time, `issuedAt: null`, units
+and semantics. `issuedAt` is never fabricated. Native deterministic values are
+`native`; same-family fills are `fallback` and record `fallbackModelId`; safe
+use of the already fetched comparator records `sharedWith`; the hourly
+probability is `provider-derived`, not a deterministic model identity.
+
+The old date-only `byDate` map was ambiguous because it could be applied to
+both requested models. New records copy only their own model/date/field
+entry. A historical v7 record created under the old map still exists in local
+storage and is not automatically relabelled; its migration/quarantine is a #30
+follow-up.
 
 The accessible model selector offers two allowlisted choices. GEM Regional is
 disabled with an explanation unless the selected location has Canadian country
@@ -70,8 +95,9 @@ used.
 ## Request order and limits
 
 1. The selected location is resolved and the current-conditions request starts.
-2. One two-model forecast request is made. In Canada a single GEM Global
-   request may follow.
+2. One two-model forecast request is made. A documented, conditional GEM
+   Global fallback request may follow only when the regional series has a
+   missing/unknown field.
 3. Optional alerts run without awaiting them.
 4. Only after the forecast is displayed does the optional climate block load,
    then historical normals. Local history and the local climate-event YAML do
@@ -100,8 +126,8 @@ per-request cache busting is used.
 The mocked London shared-link page with `?blocks=education` makes **3**
 external provider requests: current conditions, the forecast, and historical
 normals. The browser test records and asserts this count
-(`tests/browser.test.js`). A Canadian location adds the optional alert feed
-and possibly one GEM Global forecast request. Optional blocks can add their
+(`tests/browser.test.js`). A Canadian location may add the optional alert feed
+and, only if its GEM Regional column is missing a field, one GEM Global fallback request. Optional blocks can add their
 own request. These are fixture counts, not a measurement of payload bytes or
 real-world timings.
 
