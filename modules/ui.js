@@ -682,7 +682,8 @@ const UI = (() => {
          * Supports multiple links (primary + secondary)
          */
         setOfficialLinks(linksArray) {
-            const container = ELEMENTS.linkPrimary.parentElement;
+            const container = document.getElementById('official-links') || ELEMENTS.linkPrimary?.parentElement;
+            if (!container) return;
             
             // Remove existing links
             const existing = container.querySelectorAll('.official-link');

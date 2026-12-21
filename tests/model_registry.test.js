@@ -55,3 +55,15 @@ test('pair validation accepts only two distinct known model IDs', () => {
   assert.equal(registry.validatePair(['ecmwf_ifs025', 'not-a-model']), null);
   assert.equal(registry.validatePair(null), null);
 });
+
+test('regional eligibility drives selectable options and pair availability', () => {
+  const registry = setup();
+  assert.equal(registry.isSelectable('gem_regional', 'CA'), true);
+  assert.equal(registry.isSelectable('gem_regional', 'GB'), false);
+  assert.equal(registry.isSelectable('ecmwf_ifs025', 'GB'), true);
+  assert.equal(registry.isSelectable('gem_global', null), true);
+  assert.equal(registry.availableModels('GB').some(model => model.id === 'gem_regional'), false);
+  assert.equal(registry.isPairAvailable(['gem_regional', 'ecmwf_ifs025'], 'CA'), true);
+  assert.equal(registry.isPairAvailable(['gem_regional', 'ecmwf_ifs025'], 'GB'), false);
+  assert.equal(registry.isPairAvailable(['ecmwf_ifs025', 'gfs_seamless'], null), true);
+});

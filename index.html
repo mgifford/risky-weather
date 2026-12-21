@@ -102,6 +102,22 @@
                     <option value="us" data-i18n="ui.unitsUS">US customary (°F, mph, in)</option>
                 </select>
             </div>
+            <fieldset id="model-selection" style="margin-top:10px; border:1px solid var(--control-border); border-radius:6px; padding:8px 10px;">
+                <legend style="font-size:0.85rem; font-weight:600;" data-i18n="ui.compareModels">Models to compare</legend>
+                <div style="display:flex; flex-wrap:wrap; gap:8px 12px; align-items:flex-end;">
+                    <div>
+                        <label for="model-a-select" style="font-size:0.85rem; font-weight:500;" data-i18n="ui.modelA">Model A</label>
+                        <select id="model-a-select" aria-describedby="model-selection-help model-selection-status" style="display:block; min-height:44px; max-width:100%; margin-top:4px;"></select>
+                    </div>
+                    <div>
+                        <label for="model-b-select" style="font-size:0.85rem; font-weight:500;" data-i18n="ui.modelB">Model B</label>
+                        <select id="model-b-select" aria-describedby="model-selection-help model-selection-status" style="display:block; min-height:44px; max-width:100%; margin-top:4px;"></select>
+                    </div>
+                    <button id="model-default-btn" class="secondary-btn" type="button" style="margin-top:0; min-height:44px;" data-i18n="ui.useDefaultModels">Use default models</button>
+                </div>
+                <p id="model-selection-help" style="font-size:0.8rem; color:var(--subtext); margin:6px 0 0 0;" data-i18n="ui.modelsHelp">Only two models are requested. GEM Regional is available with Canadian country metadata. GEM Global can fill GEM Regional gaps and is not independent evidence. These model series are not official forecasts.</p>
+                <p id="model-selection-status" role="status" aria-live="polite" hidden style="font-size:0.85rem; color:var(--subtext); margin:6px 0 0 0;"></p>
+            </fieldset>
             <div id="location-actions" style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">
                 <button id="use-device-location-btn" class="secondary-btn" type="button" data-i18n="ui.useDeviceLocation">Use my device location</button>
                 <button id="use-approx-location-btn" class="secondary-btn" type="button" data-i18n="ui.useApproxLocation">Approximate from my IP address</button>
@@ -211,7 +227,9 @@
                 </div>
             </div>
 
-            <a id="link-primary" href="#" target="_blank" rel="noopener noreferrer" class="official-link hidden">View Official Environment Canada Report &rarr;</a>
+            <div id="official-links">
+                <a id="link-primary" href="#" target="_blank" rel="noopener noreferrer" class="official-link hidden">View Official Environment Canada Report &rarr;</a>
+            </div>
             <p style="font-size: 0.8rem; color: var(--subtext); margin-top: 15px;">
                 Educational model comparison only — not an official forecast, warning service or safety guide. For official forecasts and warnings, use your national or local meteorological authority. Risky Weather is not fully WCAG 2.2 AA compliant. <a href="VERIFICATION_METHODOLOGY.md">How verification works</a>.
             </p>

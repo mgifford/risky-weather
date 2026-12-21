@@ -37,6 +37,16 @@ absent. Labels, colour tokens and the GEM Global fallback merge are driven by
 the registry. The app still asks for the same eight daily variables and does
 not add WeatherNext or ensemble members to the default request.
 
+The accessible model selector offers two allowlisted choices. GEM Regional is
+disabled with an explanation unless the selected location has Canadian country
+metadata; duplicate selections are disabled. A validated custom pair is stored
+in the URL as `models_v=1&models=<modelA>,<modelB>` and is preserved in share
+links. Old URLs without model parameters use the country default. Invalid or
+unavailable pairs are ignored with a visible explanation and the default pair
+is used. Changing the pair requests only the selected two models and never
+requests ensemble members. The forecast cache records the model pair and is
+not shown for a different pair.
+
 Dormant or removed: `api.weather.gc.ca` helpers are still exported but not
 called by the app; `bluesky-likes.js` is not loaded; the GDACS integration was
 removed earlier; the old province alert feed is known to return 404 and is not

@@ -6,6 +6,7 @@
 const App = (() => {
     let currentConfig = null;
     let currentSelection = null;
+    let currentModelPair = null;
     let lastRendered = {
         forecastData: null, forecastConfig: null, currentData: null,
         normals: null, normalsHigh: null, normalsLow: null,
@@ -14,6 +15,7 @@ const App = (() => {
 
     let activeRequestId = 0;
     let activeAbortController = null;
+    const loadedBlockScripts = new Set();
 
     /**
      * Initialize application
@@ -29,6 +31,12 @@ const App = (() => {
     async function init() {
         I18n.init();
         const parsedUrl = Location.parseShareParams(window.location.search);
+        currentModelPair = parsedUrl.modelPair || null;
+        const initialSearch = new URLSearchParams(window.location.search);
+        if (!currentModelPair && (initialSearch.has('models') || initialSearch.has('models_v'))) {
+            // The pair was missing its version or failed allowlist validation.
+            Storage.setModelSelectionInUrl(null);
+        }
         if (parsedUrl.language) I18n.setLanguage(parsedUrl.language);
         document.getElementById('html-root').lang = I18n.getCurrentLanguage();
         if (typeof UI.applyTranslations === 'function') UI.applyTranslations();
@@ -51,6 +59,7 @@ const App = (() => {
 
         wireLocationControls();
         wireUnitPreference();
+        wireModelSelection();
 
         UI.setStatus(I18n.t('status.checkingHistory'));
         const notices = parsedUrl.notices.slice();
@@ -121,6 +130,80 @@ const App = (() => {
             const message = `Display units: ${label}. Data, scores and saved forecasts are unchanged.`;
             UI.setStatus(message);
             UI.announce(message);
+        });
+    }
+
+
+    function setModelSelectionMessage(message) {
+        const status = document.getElementById('model-selection-status');
+        if (!status) return;
+        status.textContent = message || '';
+        status.hidden = !message;
+    }
+
+    function syncModelSelectionControls(config) {
+        const selectA = document.getElementById('model-a-select');
+        const selectB = document.getElementById('model-b-select');
+        if (!selectA || !selectB || !config || typeof ModelRegistry === 'undefined') return;
+        const code = currentSelection ? currentSelection.countryCode : null;
+        const populate = (select, selectedId, otherId) => {
+            select.textContent = '';
+            for (const model of ModelRegistry.all()) {
+                const option = document.createElement('option');
+                option.value = model.id;
+                let label = model.name;
+                const available = ModelRegistry.isSelectable(model.id, code);
+                if (!available) label += ' — ' + I18n.t('ui.modelUnavailable');
+                else if (model.id === otherId) label += ' — ' + I18n.t('ui.modelSelectedOther');
+                option.textContent = label;
+                option.disabled = !available || model.id === otherId;
+                select.appendChild(option);
+            }
+            select.value = selectedId;
+        };
+        populate(selectA, config.modelA, config.modelB);
+        populate(selectB, config.modelB, config.modelA);
+    }
+
+    async function applyModelPair(pair) {
+        if (!currentSelection || typeof ModelRegistry === 'undefined') return;
+        const code = currentSelection.countryCode;
+        if (!ModelRegistry.isPairAvailable(pair, code)) {
+            setModelSelectionMessage(I18n.t('ui.modelsInvalid'));
+            if (currentConfig) syncModelSelectionControls(currentConfig);
+            return;
+        }
+        const currentPair = currentConfig ? [currentConfig.modelA, currentConfig.modelB] : null;
+        if (currentPair && currentPair[0] === pair[0] && currentPair[1] === pair[1]) return;
+        currentModelPair = pair;
+        Storage.setModelSelectionInUrl(pair);
+        setModelSelectionMessage(I18n.t('ui.modelsUpdated', ModelRegistry.nameFor(pair[0]), ModelRegistry.nameFor(pair[1])));
+        UI.announce(I18n.t('ui.modelsUpdated', ModelRegistry.nameFor(pair[0]), ModelRegistry.nameFor(pair[1])));
+        await chooseLocation(currentSelection, { save: false, updateUrl: true });
+    }
+
+    function wireModelSelection() {
+        const selectA = document.getElementById('model-a-select');
+        const selectB = document.getElementById('model-b-select');
+        const defaultBtn = document.getElementById('model-default-btn');
+        if (!selectA || !selectB || typeof ModelRegistry === 'undefined') return;
+        const handleChange = () => {
+            const pair = ModelRegistry.validatePair([selectA.value, selectB.value]);
+            if (!pair || !ModelRegistry.isPairAvailable(pair, currentSelection ? currentSelection.countryCode : null)) {
+                setModelSelectionMessage(I18n.t('ui.modelsInvalid'));
+                if (currentConfig) syncModelSelectionControls(currentConfig);
+                return;
+            }
+            applyModelPair(pair);
+        };
+        selectA.addEventListener('change', handleChange);
+        selectB.addEventListener('change', handleChange);
+        if (defaultBtn) defaultBtn.addEventListener('click', async () => {
+            currentModelPair = null;
+            Storage.setModelSelectionInUrl(null);
+            setModelSelectionMessage('');
+            UI.announce(I18n.t('ui.useDefaultModels'));
+            await chooseLocation(currentSelection, { save: false, updateUrl: true });
         });
     }
 
@@ -289,10 +372,11 @@ const App = (() => {
      * Dynamically load a script file
      */
     function loadScript(src) {
+        if (loadedBlockScripts.has(src)) return Promise.resolve();
         return new Promise((resolve, reject) => {
             const script = document.createElement('script');
             script.src = src;
-            script.onload = resolve;
+            script.onload = () => { loadedBlockScripts.add(src); resolve(); };
             script.onerror = reject;
             document.body.appendChild(script);
         });
@@ -302,6 +386,7 @@ const App = (() => {
      * Dynamically load a CSS file
      */
     function loadCSS(href) {
+        if (document.querySelector(`link[href="${href}"]`)) return;
         const link = document.createElement('link');
         link.rel = 'stylesheet';
         link.href = href;
@@ -490,11 +575,20 @@ const App = (() => {
 
         updateStorageDisplay();
 
-        const config = Geo.getModelConfig(lat, lon, picked.countryCode);
+        let requestedPair = currentModelPair;
+        if (requestedPair && (typeof ModelRegistry === 'undefined' || !ModelRegistry.isPairAvailable(requestedPair, picked.countryCode))) {
+            requestedPair = null;
+            currentModelPair = null;
+            Storage.setModelSelectionInUrl(null);
+            setModelSelectionMessage(I18n.t('ui.modelsUnavailable'));
+            UI.announce(I18n.t('ui.modelsUnavailable'));
+        }
+        const config = Geo.getModelConfig(lat, lon, picked.countryCode, requestedPair);
         currentConfig = { ...config, ...picked, lat, lon, city };
 
         // Update UI with model info
         UI.setModelLabels(config.nameA, config.nameB, config.colorA, config.colorB);
+        syncModelSelectionControls(config);
 
         // Set official link(s)
         const links = Geo.getOfficialLinks(lat, lon, config.isCanada, picked.name, picked.countryCode);
@@ -549,6 +643,7 @@ const App = (() => {
                 Storage.saveCachedForecast(locationKey, {
                     forecast: forecastData,
                     current: latestCurrentData,
+                    models: { modelA: config.modelA, modelB: config.modelB },
                     savedAt: new Date().toISOString()
                 });
                 UI.setDataFreshness('');
@@ -605,8 +700,10 @@ const App = (() => {
         } catch (error) {
             if (isStale()) return;
             const cached = Storage.getCachedForecast(locationKey);
+            const cacheMatchesModels = Boolean(cached && cached.models &&
+                cached.models.modelA === config.modelA && cached.models.modelB === config.modelB);
             let showedCache = false;
-            if (cached && cached.forecast) {
+            if (cached && cached.forecast && cacheMatchesModels) {
                 try {
                     renderForecast(cached.forecast, config, false);
                     lastRendered.forecastData = cached.forecast;
