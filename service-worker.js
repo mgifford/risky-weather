@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'risky-weather-';
-const CACHE_NAME = CACHE_PREFIX + 'v4';
+const CACHE_NAME = CACHE_PREFIX + 'v5';
 
 // Relative to this worker's own URL so the same list works at /repo/ and at
 // the domain root. This is the current entrypoint, styles, data files and
@@ -7,6 +7,7 @@ const CACHE_NAME = CACHE_PREFIX + 'v4';
 const CORE_ASSETS = [
   './',
   './index.html',
+  './projections.html',
   './style.css',
   './favicon.ico',
   './site.webmanifest',
@@ -16,6 +17,9 @@ const CORE_ASSETS = [
   './education-lessons.yml',
   './daily-events.yml',
   './modules/i18n.js',
+  './modules/units.js',
+  './modules/model_registry.js',
+  './modules/climate_projections.js',
   './modules/verification.js',
   './modules/location.js',
   './modules/storage.js',
@@ -39,7 +43,9 @@ const CORE_ASSETS = [
   './modules/warming.js',
   './modules/emissions.js',
   './modules/rss.js',
-  './modules/cat.js'
+  './modules/cat.js',
+  './modules/climate_api.js',
+  './modules/climate_page.js'
 ];
 
 self.addEventListener('install', (event) => {

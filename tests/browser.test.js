@@ -112,6 +112,31 @@ function forecastPayload(startDate = null, models = 'ecmwf_ifs025,gfs_seamless')
   return { timezone: 'Europe/London', daily };
 }
 
+function climatePayload(startDate, endDate, models, fields) {
+  const modelIds = String(models || '').split(',').filter(Boolean);
+  const fieldList = String(fields || '').split(',').filter(Boolean);
+  const dates = [];
+  const cursor = new Date(startDate + 'T00:00:00Z');
+  const last = new Date(endDate + 'T00:00:00Z');
+  while (cursor <= last) {
+    dates.push(cursor.toISOString().slice(0, 10));
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  const isFuture = startDate >= '2010-12-01';
+  const daily = { time: dates };
+  const dailyUnits = { time: 'iso8601' };
+  fieldList.forEach(field => {
+    modelIds.forEach((modelId, index) => {
+      const change = (index + 1) * 0.5;
+      const offset = isFuture ? change : 0;
+      const value = field.startsWith('temperature') ? 10 + offset : 2 + offset;
+      daily[`${field}_${modelId}`] = dates.map(() => value);
+      dailyUnits[`${field}_${modelId}`] = field.startsWith('temperature') ? '°C' : 'mm';
+    });
+  });
+  return { timezone: 'America/Toronto', daily_units: dailyUnits, daily };
+}
+
 async function installRoutes(page, options = {}) {
   await page.route('**/*', async route => {
     const requestUrl = new URL(route.request().url());
@@ -149,6 +174,10 @@ async function installRoutes(page, options = {}) {
     }
     if (host === 'ipwho.is') {
       return route.fulfill({ json: {} });
+    }
+    if (host === 'climate-api.open-meteo.com') {
+      if (options.climateHandler) return options.climateHandler(route, requestUrl);
+      return route.fulfill({ status: 500, json: {} });
     }
     if (host.endsWith('open-meteo.com')) {
       return route.fulfill({ json: {} });
@@ -922,4 +951,57 @@ test('model selection: an unavailable shared pair falls back to defaults with a 
   assert.equal(state.b, 'gfs_seamless');
   assert.equal(state.hidden, false);
   assert.match(state.message, /not available for this location/i);
+});
+
+test('projections page: explicit load, seven-model table/chart, unit switching and axe', async t => {
+  const { server, port } = await startStaticServer();
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); server.close(); });
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await context.newPage();
+  const pageErrors = [];
+  const climateRequests = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  page.on('request', request => {
+    if (request.url().includes('climate-api.open-meteo.com')) climateRequests.push(request.url());
+  });
+  await installRoutes(page, {
+    climateHandler: async (route, requestUrl) => {
+      const params = requestUrl.searchParams;
+      return route.fulfill({
+        json: climatePayload(params.get('start_date'), params.get('end_date'), params.get('models'), params.get('daily'))
+      });
+    }
+  });
+  const url = `http://127.0.0.1:${port}${PREFIX}projections.html?lat=45.42&lon=-75.69&city=Ottawa&cc=CA&lang=en`;
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#projection-load-button');
+  assert.equal(climateRequests.length, 0, 'projection request must wait for the explicit button');
+  assert.match(await page.textContent('#projection-current-location'), /Selected location: Ottawa/);
+
+  await page.click('#projection-load-button');
+  await page.waitForFunction(() => /median change/.test(document.getElementById('projection-headline').textContent), null, { timeout: 20000 });
+  assert.equal(climateRequests.length, 2, 'one baseline and one future request only');
+  assert.equal(await page.locator('#projection-table-body tr').count(), 7);
+  assert.equal(await page.locator('#projection-chart .projection-bar-row').count(), 7);
+  const baselineUrl = new URL(climateRequests.find(request => request.includes('1980-12-01')));
+  assert.equal(baselineUrl.searchParams.get('daily'), 'temperature_2m_mean');
+  assert.equal(baselineUrl.searchParams.get('models').split(',').length, 7);
+  assert.equal(baselineUrl.searchParams.get('temperature_unit'), 'celsius');
+  assert.match(await page.textContent('#projection-headline'), /median change \+2\.0 °C/);
+  assert.match(await page.textContent('#projection-headline'), /range \+0\.5 °C to \+3\.5 °C across 7 models/);
+  assert.match(await page.textContent('#projection-table-body'), /10\.0 °C/);
+  assert.match(await page.textContent('#projection-table-body'), /\+0\.5 °C/);
+  assert.equal(await page.locator('#projection-chart').getAttribute('aria-hidden'), 'true');
+
+  await page.selectOption('#projection-units', 'us');
+  await page.waitForFunction(() => /\+3\.6 °F/.test(document.getElementById('projection-headline').textContent), null, { timeout: 5000 });
+  assert.match(await page.textContent('#projection-table-body'), /50\.0 °F/);
+
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa'])
+    .analyze();
+  const blocking = (results.violations || []).filter(v => ['serious', 'critical'].includes(v.impact));
+  assert.deepEqual(blocking.map(v => v.id), [], `axe findings: ${blocking.map(v => v.id + ': ' + v.nodes.length).join('; ')}`);
+  assert.deepEqual(pageErrors, []);
 });

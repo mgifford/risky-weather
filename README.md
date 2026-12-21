@@ -91,6 +91,9 @@ The verification contract is in
   an implementation. See [docs/CLIMATE_PROJECTION_FEASIBILITY.md](docs/CLIMATE_PROJECTION_FEASIBILITY.md): time-period comparisons are the candidate first mode; global warming levels are not supported by the reviewed provider.
   The partial 4B calculation kernel is in `modules/climate_projections.js`;
   no climate UI or live climate request is loaded by the weather page.
+  The experimental [local climate projections page](projections.html) compares
+  1981–2010 with 2011–2040 for one selected location after an explicit button.
+  It is not a weather forecast and does not label global warming levels.
 
 Risky Weather is not fully WCAG 2.2 AA compliant. See
 [ACCESSIBILITY.md](./ACCESSIBILITY.md) for the statement and known gaps.

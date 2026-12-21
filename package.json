@@ -14,7 +14,7 @@
     "test:browser": "node --test tests/browser.test.js",
     "test:all": "node --test tests/*.test.js",
     "test:e2e": "node --test tests/browser.test.js",
-    "lint:html": "html-validate index.html",
+    "lint:html": "html-validate index.html projections.html",
     "lint:md": "markdownlint-cli2",
     "lint:spell": "cspell README.md AGENTS.md ACCESSIBILITY.md ARCHITECTURE.md VERIFICATION_METHODOLOGY.md \"docs/*.md\" --no-progress",
     "check:links": "node scripts/check-relative-links.js",
