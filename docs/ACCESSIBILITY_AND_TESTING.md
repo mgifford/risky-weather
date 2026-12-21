@@ -39,6 +39,8 @@ The main language toggle is now visible and tested. A browser fixture switches E
 
 A further projection-page language fixture checks the in-place French result translation, URL/lang preference, no climate refetch and sharing of `app_language` with the main weather page. The battle-history panel is still hard-coded English; dynamic localization there remains an open #13 item.
 
+A reset-confirmation browser fixture records the native confirm dialog: cancelling preserves location/history and focus on the reset button; accepting clears app-owned data and URL location parameters while retaining theme and language preferences.
+
 Automation catches only a subset of accessibility issues. It does not test:
 
 - keyboard operation and logical focus order through all controls,
