@@ -198,6 +198,16 @@ const I18n = (() => {
             "ui.unitsAuto": "Automatic (from the selected location)",
             "ui.unitsMetric": "Metric (\u00b0C, km/h, mm, cm)",
             "ui.unitsUS": "US customary (\u00b0F, mph, in)",
+            "ui.compareModels": "Models to compare",
+            "ui.modelA": "Model A",
+            "ui.modelB": "Model B",
+            "ui.useDefaultModels": "Use default models",
+            "ui.modelsHelp": "Only two models are requested. GEM Regional is available with Canadian country metadata. GEM Global can fill GEM Regional gaps and is not independent evidence. These model series are not official forecasts.",
+            "ui.modelUnavailable": "unavailable for this location",
+            "ui.modelSelectedOther": "selected as the other model",
+            "ui.modelsInvalid": "Choose two different models.",
+            "ui.modelsUnavailable": "That model combination is not available for this location. Default models are being used.",
+            "ui.modelsUpdated": "Model comparison: {0} and {1}.",
         },
         fr: {
             // Messages d'état
@@ -387,6 +397,16 @@ const I18n = (() => {
             "ui.unitsAuto": "Automatique (selon l\u2019emplacement s\u00e9lectionn\u00e9)",
             "ui.unitsMetric": "M\u00e9trique (\u00b0C, km/h, mm, cm)",
             "ui.unitsUS": "Unit\u00e9s am\u00e9ricaines (\u00b0F, mi/h, po)",
+            "ui.compareModels": "Mod\u00e8les \u00e0 comparer",
+            "ui.modelA": "Mod\u00e8le A",
+            "ui.modelB": "Mod\u00e8le B",
+            "ui.useDefaultModels": "Utiliser les mod\u00e8les par d\u00e9faut",
+            "ui.modelsHelp": "Deux mod\u00e8les seulement sont demand\u00e9s. GEM R\u00e9gional est offert avec les m\u00e9tadonn\u00e9es de pays canadiennes. GEM Global peut combler les lacunes de GEM R\u00e9gional et ne constitue pas une source ind\u00e9pendante. Ces s\u00e9ries de mod\u00e8les ne sont pas des pr\u00e9visions officielles.",
+            "ui.modelUnavailable": "indisponible pour cet emplacement",
+            "ui.modelSelectedOther": "d\u00e9j\u00e0 s\u00e9lectionn\u00e9 pour l\u2019autre mod\u00e8le",
+            "ui.modelsInvalid": "Choisissez deux mod\u00e8les diff\u00e9rents.",
+            "ui.modelsUnavailable": "Cette combinaison de mod\u00e8les n\u2019est pas disponible pour cet emplacement. Les mod\u00e8les par d\u00e9faut sont utilis\u00e9s.",
+            "ui.modelsUpdated": "Comparaison des mod\u00e8les : {0} et {1}.",
         }
     };
 

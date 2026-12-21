@@ -813,3 +813,113 @@ test('theme: System is the default, explicit Light/Dark persists, and system col
   await page.waitForFunction(() => document.documentElement.getAttribute('data-theme') === 'dark', null, { timeout: 5000 });
   assert.equal((await read()).system, 'true');
 });
+
+test('model selection: switching pairs updates requests, URL and history; share links carry the choice and default resets it', async t => {
+  const { server, port } = await startStaticServer();
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); server.close(); });
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await context.newPage();
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await installRoutes(page);
+  const url = `http://127.0.0.1:${port}${PREFIX}?lat=51.5074&lon=-0.1278&city=London&cc=GB&blocks=education`;
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+
+  const initial = await page.evaluate(() => {
+    const options = [...document.querySelectorAll('#model-a-select option')].map(option => ({
+      value: option.value, text: option.textContent, disabled: option.disabled
+    }));
+    return {
+      a: document.getElementById('model-a-select').value,
+      b: document.getElementById('model-b-select').value,
+      labelA: document.querySelector('label[for="model-a-select"]').textContent,
+      labelB: document.querySelector('label[for="model-b-select"]').textContent,
+      options,
+      search: window.location.search,
+      share: Storage.getShareUrl(Storage.getLocation())
+    };
+  });
+  assert.equal(initial.a, 'ecmwf_ifs025');
+  assert.equal(initial.b, 'gfs_seamless');
+  assert.equal(initial.labelA, 'Model A');
+  assert.equal(initial.labelB, 'Model B');
+  assert.equal(new URLSearchParams(initial.search).get('models'), null);
+  assert.equal(new URL(initial.share).searchParams.get('models'), null);
+  const unavailable = initial.options.find(option => option.value === 'gem_regional');
+  assert.equal(unavailable.disabled, true);
+  assert.match(unavailable.text, /unavailable for this location/);
+
+  const switched = page.waitForResponse(response => {
+    if (!response.url().includes('/v1/forecast')) return false;
+    return new URL(response.url()).searchParams.get('models') === 'ecmwf_ifs025,gem_global';
+  });
+  await page.selectOption('#model-b-select', 'gem_global');
+  await switched;
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('history_v7') || '[]')
+    .some(record => record.forecasts?.modelB?.id === 'gem_global'), null, { timeout: 15000 });
+  const changed = await page.evaluate(() => ({
+    search: window.location.search,
+    a: document.getElementById('model-a-select').value,
+    b: document.getElementById('model-b-select').value,
+    status: document.getElementById('model-selection-status').textContent,
+    share: Storage.getShareUrl(Storage.getLocation()),
+    record: JSON.parse(localStorage.getItem('history_v7') || '[]').find(record => record.forecasts?.modelB?.id === 'gem_global')
+  }));
+  const changedParams = new URLSearchParams(changed.search);
+  assert.equal(changedParams.get('models_v'), '1');
+  assert.equal(changedParams.get('models'), 'ecmwf_ifs025,gem_global');
+  assert.equal(new URL(changed.share).searchParams.get('models'), 'ecmwf_ifs025,gem_global');
+  assert.equal(changed.a, 'ecmwf_ifs025');
+  assert.equal(changed.b, 'gem_global');
+  assert.match(changed.status, /Model comparison: ECMWF \(Euro\) and GEM Global/);
+  assert.equal(changed.record.forecasts.modelA.id, 'ecmwf_ifs025');
+  assert.equal(changed.record.forecasts.modelB.id, 'gem_global');
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+  assert.equal(await page.inputValue('#model-b-select'), 'gem_global');
+  assert.equal(new URLSearchParams(await page.evaluate(() => window.location.search)).get('models'), 'ecmwf_ifs025,gem_global');
+
+  const reset = page.waitForResponse(response => {
+    if (!response.url().includes('/v1/forecast')) return false;
+    return new URL(response.url()).searchParams.get('models') === 'ecmwf_ifs025,gfs_seamless';
+  });
+  await page.click('#model-default-btn');
+  await reset;
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('history_v7') || '[]')
+    .some(record => record.forecasts?.modelB?.id === 'gfs_seamless'), null, { timeout: 15000 });
+  const afterReset = await page.evaluate(() => ({
+    search: window.location.search,
+    b: document.getElementById('model-b-select').value
+  }));
+  assert.equal(afterReset.b, 'gfs_seamless');
+  assert.equal(new URLSearchParams(afterReset.search).has('models'), false);
+  assert.equal(new URLSearchParams(afterReset.search).has('models_v'), false);
+  assert.deepEqual(pageErrors, []);
+});
+
+test('model selection: an unavailable shared pair falls back to defaults with a visible explanation', async t => {
+  const { server, port } = await startStaticServer();
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); server.close(); });
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await context.newPage();
+  await installRoutes(page);
+  const url = `http://127.0.0.1:${port}${PREFIX}?lat=51.5074&lon=-0.1278&city=London&cc=GB&models=gem_regional,ecmwf_ifs025&models_v=1`;
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+  const state = await page.evaluate(() => ({
+    search: window.location.search,
+    a: document.getElementById('model-a-select').value,
+    b: document.getElementById('model-b-select').value,
+    message: document.getElementById('model-selection-status').textContent,
+    hidden: document.getElementById('model-selection-status').hidden
+  }));
+  assert.equal(new URLSearchParams(state.search).has('models'), false);
+  assert.equal(state.a, 'ecmwf_ifs025');
+  assert.equal(state.b, 'gfs_seamless');
+  assert.equal(state.hidden, false);
+  assert.match(state.message, /not available for this location/i);
+});

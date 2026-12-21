@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const { createSandbox } = require('./helpers/load-module');
 
 const sandbox = createSandbox();
+sandbox.load('modules/model_registry.js');
 sandbox.load('modules/location.js');
 const Location = sandbox.get('Location');
 
@@ -138,4 +139,26 @@ test('share query round-trips without exposing more than two decimal places', ()
   assert.equal(roundTrip.selection.id, '42');
   assert.equal(roundTrip.selection.timezone, 'Europe/London');
   assert.equal(roundTrip.selection.name, 'London');
+});
+
+test('versioned model-pair share params are allowlisted and old URLs keep working', () => {
+  const valid = Location.parseShareParams('?lat=51.5&lon=-0.1&models=ecmwf_ifs025,gfs_seamless&models_v=1');
+  assert.equal(valid.notices.length, 0);
+  assert.equal(valid.modelPair[0], 'ecmwf_ifs025');
+  assert.equal(valid.modelPair[1], 'gfs_seamless');
+
+  const old = Location.parseShareParams('?lat=51.5&lon=-0.1');
+  assert.equal(old.modelPair, null);
+  assert.equal(old.notices.length, 0);
+
+  for (const query of [
+    '?models=ecmwf_ifs025,gfs_seamless&models_v=2',
+    '?models=ecmwf_ifs025,not-a-model&models_v=1',
+    '?models=ecmwf_ifs025,ecmwf_ifs025&models_v=1',
+    '?models=ecmwf_ifs025&models_v=1'
+  ]) {
+    const parsed = Location.parseShareParams(query);
+    assert.equal(parsed.modelPair, null);
+    assert.match(parsed.notices.join(' '), /model/i);
+  }
 });

@@ -365,6 +365,10 @@ const Storage = (() => {
             const params = (typeof Location !== 'undefined' && Location.toShareQuery)
                 ? Location.toShareQuery(selection, currentLang)
                 : new URLSearchParams();
+            const liveSearch = new URLSearchParams(window.location.search);
+            for (const name of ['models', 'models_v']) {
+                if (liveSearch.has(name)) params.set(name, liveSearch.get(name));
+            }
             const query = params.toString();
             return `${window.location.origin}${window.location.pathname}${query ? `?${query}` : ''}`;
         },
@@ -412,6 +416,23 @@ const Storage = (() => {
             const query = params.toString();
             const newUrl = `${window.location.origin}${window.location.pathname}${query ? `?${query}` : ''}`;
             window.history.replaceState({ lang: currentLang }, '', newUrl);
+        },
+
+        /** Write the validated model-pair choice to the current URL, or remove it for defaults. */
+        setModelSelectionInUrl(modelPair) {
+            const params = new URLSearchParams(window.location.search);
+            const pair = typeof ModelRegistry !== 'undefined' ? ModelRegistry.validatePair(modelPair) : null;
+            if (pair) {
+                params.set('models_v', '1');
+                params.set('models', pair.join(','));
+            } else {
+                params.delete('models_v');
+                params.delete('models');
+            }
+            const query = params.toString();
+            const newUrl = `${window.location.origin}${window.location.pathname}${query ? `?${query}` : ''}`;
+            window.history.replaceState({ lang: I18n.getCurrentLanguage(), modelPair: pair || null }, '', newUrl);
+            return pair;
         },
 
         clearLocationParamsFromUrl() {

@@ -74,6 +74,7 @@ const ModelRegistry = (() => {
             probabilitySource: 'GEM Global Ensemble (GEPS) hourly members',
             probabilityWindow: 'Preceding hour; more than 0.1 mm.',
             fallbackModelId: 'gem_global',
+            selectionCountryCodes: ['CA'],
             colorVar: 'var(--gem-color)',
             supportedMetrics: COMMON_METRICS
         },
@@ -90,6 +91,7 @@ const ModelRegistry = (() => {
             probabilitySource: 'GEM Global Ensemble (GEPS) hourly members',
             probabilityWindow: 'Preceding hour; more than 0.1 mm.',
             fallbackModelId: null,
+            selectionCountryCodes: null,
             colorVar: 'var(--gem-color)',
             supportedMetrics: COMMON_METRICS
         },
@@ -106,6 +108,7 @@ const ModelRegistry = (() => {
             probabilitySource: 'ECMWF IFS ensemble at 0.25°',
             probabilityWindow: 'Preceding hour; more than 0.1 mm.',
             fallbackModelId: null,
+            selectionCountryCodes: null,
             colorVar: 'var(--euro-color)',
             supportedMetrics: COMMON_METRICS
         },
@@ -122,6 +125,7 @@ const ModelRegistry = (() => {
             probabilitySource: '30-member 0.25° ensemble (provider-described)',
             probabilityWindow: 'Preceding hour; more than 0.1 mm.',
             fallbackModelId: null,
+            selectionCountryCodes: null,
             colorVar: 'var(--gfs-color)',
             supportedMetrics: COMMON_METRICS
         }
@@ -183,6 +187,22 @@ const ModelRegistry = (() => {
      * Only registry IDs are allowed in future selection/share parameters.
      * Returns null for an invalid or duplicate pair rather than guessing.
      */
+    function isSelectable(id, countryCode) {
+        const model = MODELS[id];
+        if (!model) return false;
+        if (!model.selectionCountryCodes) return true;
+        return model.selectionCountryCodes.includes(String(countryCode || '').toUpperCase());
+    }
+
+    function availableModels(countryCode) {
+        return all().filter(model => isSelectable(model.id, countryCode));
+    }
+
+    function isPairAvailable(ids, countryCode) {
+        const pair = validatePair(ids);
+        return Boolean(pair) && pair.every(id => isSelectable(id, countryCode));
+    }
+
     function validatePair(ids) {
         if (!Array.isArray(ids) || ids.length !== 2) return null;
         const a = String(ids[0]);
@@ -202,6 +222,9 @@ const ModelRegistry = (() => {
         metric,
         blendVariables,
         validatePair,
+        isSelectable,
+        availableModels,
+        isPairAvailable,
         metrics: METRICS
     };
 })();

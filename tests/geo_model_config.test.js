@@ -39,3 +39,14 @@ test('missing country metadata uses the global pair instead of the legacy Canadi
   // The flag still supports Canada-specific almanac/alert links.
   assert.equal(noCountry.isCanada, true);
 });
+
+test('a validated requested pair overrides the country default only when eligible', () => {
+  const geo = setup();
+  const override = geo.getModelConfig(51.5, -0.1, 'GB', ['ecmwf_ifs025', 'gem_global']);
+  assert.equal(override.modelA, 'ecmwf_ifs025');
+  assert.equal(override.modelB, 'gem_global');
+  assert.equal(override.nameB, 'GEM Global');
+  const rejected = geo.getModelConfig(51.5, -0.1, 'GB', ['gem_regional', 'ecmwf_ifs025']);
+  assert.equal(rejected.modelA, 'ecmwf_ifs025');
+  assert.equal(rejected.modelB, 'gfs_seamless');
+});

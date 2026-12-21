@@ -81,14 +81,17 @@ const Geo = (() => {
     /**
      * Get model configuration based on location
      */
-    function getModelConfig(lat, lon, countryCode = null) {
+    function getModelConfig(lat, lon, countryCode = null, requestedPair = null) {
         const code = countryCode ? String(countryCode).toUpperCase() : null;
         // isCanada is retained for Canada-specific alert/almanac links. Model
         // selection itself comes from documented coverage, not a rectangle.
         const isCanada = code ? code === 'CA' : Calculations.isCanadianLocation(lat, lon);
-        const pair = typeof ModelRegistry !== 'undefined'
+        let pair = typeof ModelRegistry !== 'undefined'
             ? ModelRegistry.defaultPairFor(code)
             : (isCanada ? ['gem_regional', 'ecmwf_ifs025'] : ['ecmwf_ifs025', 'gfs_seamless']);
+        if (requestedPair && typeof ModelRegistry !== 'undefined' && ModelRegistry.isPairAvailable(requestedPair, code)) {
+            pair = requestedPair;
+        }
         const names = { gem_regional: 'GEM (Canada)', gem_global: 'GEM Global', ecmwf_ifs025: 'ECMWF (Euro)', gfs_seamless: 'GFS (USA)' };
         const colors = { gem_regional: 'var(--gem-color)', gem_global: 'var(--gem-color)', ecmwf_ifs025: 'var(--euro-color)', gfs_seamless: 'var(--gfs-color)' };
 

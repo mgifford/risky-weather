@@ -129,9 +129,28 @@ const Location = (() => {
      * are never used. A city-only legacy share link is returned as cityOnly for
      * one explicit geocode attempt by the app.
      */
+    function parseModelSelection(searchString) {
+        const params = new URLSearchParams(searchString || '');
+        const notices = [];
+        if (!params.has('models') && !params.has('models_v')) return { pair: null, notices };
+        if (params.get('models_v') !== '1') {
+            notices.push('A shared model selection needs models_v=1; it was ignored.');
+            return { pair: null, notices };
+        }
+        const ids = String(params.get('models') || '').split(',').map(id => id.trim());
+        const pair = typeof ModelRegistry !== 'undefined' ? ModelRegistry.validatePair(ids) : null;
+        if (!pair) {
+            notices.push('The shared model selection names an unknown or duplicate model and was ignored.');
+            return { pair: null, notices };
+        }
+        return { pair, notices };
+    }
+
     function parseShareParams(searchString) {
         const params = new URLSearchParams(searchString || '');
         const notices = [];
+        const modelSelection = parseModelSelection(searchString);
+        notices.push(...modelSelection.notices);
         let language = null;
 
         if (params.has('lang')) {
@@ -173,7 +192,7 @@ const Location = (() => {
             if (city) cityOnly = city;
         }
 
-        return { selection, cityOnly, language, notices };
+        return { selection, cityOnly, language, notices, modelPair: modelSelection.pair };
     }
 
     function describeSource(source) {
@@ -221,6 +240,7 @@ const Location = (() => {
         fromStored,
         fromGeocoderResult,
         parseShareParams,
+        parseModelSelection,
         describeSource,
         withSource,
         withName,
