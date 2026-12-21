@@ -49,13 +49,18 @@ requests ensemble members. The forecast cache records the model pair and is
 not shown for a different pair.
 
 `projections.html` is the only climate-projection page. Its explicit button
-calls the Open-Meteo Climate API for two periods with the seven documented
-HighResMIP models. No forecast, alert, history, scoring or default weather
-load calls it. The Phase 4A source/method review and 4B contract are in
+calls the Open-Meteo Climate API for two periods with up to three user-selected
+HighResMIP models (first three provider-listed models selected by default). No
+forecast, alert, history, scoring or default weather load calls it. The Phase 4A source/method review and 4B contract are in
 [CLIMATE_PROJECTION_FEASIBILITY.md](CLIMATE_PROJECTION_FEASIBILITY.md). They
 record the missing scenario/warming-level metadata and the weighted request
-cost. The UI shows source limits and no warming-level labels. There is no
-summary cache yet; a repeat button click refetches both periods.
+cost. The UI shows source limits and no warming-level labels. A live measurement
+of one 30-year, one-field window was 549.4 weighted calls for all seven models
+(517,313 bytes), close to the 600/minute limit; three models cost 235.46
+(303,050 bytes), so both windows use about 471. The page exposes no scenario or
+warming-level option. A 30-day, version-bounded local summary cache keyed by
+dataset, models, rounded location, windows and metric is cleared by reset;
+repeat clicks and reloads reuse it instead of refetching.
 
 Dormant or removed: `api.weather.gc.ca` helpers are still exported but not
 called by the app; `bluesky-likes.js` is not loaded; the GDACS integration was

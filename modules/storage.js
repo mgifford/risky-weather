@@ -446,6 +446,7 @@ const Storage = (() => {
         // Clear everything this app stores, including pre-v7 data.
         clearAll() {
             const keys = new Set(Object.values(KEYS));
+            keys.add('climate_projection_cache_v1');
             try {
                 for (let index = 0; index < localStorage.length; index++) {
                     const key = localStorage.key(index);

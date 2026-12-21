@@ -30,7 +30,7 @@ conversion formulas and zero/negative/missing/delta cases. `tests/theme-contrast
 checks the measured light/dark token pairs and focus-ring contrast. The theme
 browser test covers System default, explicit Light persistence, live colour
 scheme changes and aria-pressed state. The projections browser test covers
-explicit loading (no climate request before the button), seven-model table
+explicit loading (no climate request before the button), three-model table
 equivalent, aria-hidden chart, unit switching and an axe scan. Model-selector browser coverage checks
 labelled model selects, unavailable and duplicate options, URL/share state,
 switch requests, cache/history updates and the default reset.

@@ -87,6 +87,11 @@
                         <option value="precipitationTotal" data-i18n="projection.metric.precipitationTotal">Total precipitation</option>
                     </select>
                 </div>
+                <fieldset class="projection-field" style="border:1px solid var(--control-border); border-radius:6px; padding:8px 12px;">
+                    <legend data-i18n="projection.modelsLabel">Models (choose up to 3)</legend>
+                    <div id="projection-models" style="display:flex; flex-wrap:wrap; gap:6px 14px;"></div>
+                    <p id="projection-models-help" style="font-size:0.8rem; color:var(--subtext); margin:6px 0 0 0;" data-i18n="projection.modelsHelp">Choose up to 3 models. A 7-model, 30-year request measured 549.4 weighted API calls against a 600-per-minute limit, so this page does not request all seven.</p>
+                </fieldset>
                 <div class="projection-field">
                     <label for="projection-units" data-i18n="ui.unitsLabel">Measurement units</label>
                     <select id="projection-units">
