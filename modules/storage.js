@@ -18,6 +18,7 @@ const Storage = (() => {
         VERIFICATIONS: `verifications_${VERSION}`,
         MIGRATION: `migration_${VERSION}`,
         SCOREBOARD: `scoreboard_${VERSION}`,
+        FORECAST_CACHE: 'forecast_cache_v1',
         // Pre-v7 data (kept for inspection, never used for scoring).
         LEGACY_HISTORY: 'history_v6',
         LEGACY_SCOREBOARD: 'scoreboard_v6',
@@ -183,9 +184,30 @@ const Storage = (() => {
 
         /** Remove forecast history and verification data only. Preferences and location survive. */
         clearHistoryData() {
-            [KEYS.HISTORY, KEYS.VERIFICATIONS, KEYS.MIGRATION,
+            [KEYS.HISTORY, KEYS.VERIFICATIONS, KEYS.MIGRATION, KEYS.FORECAST_CACHE,
                 KEYS.LEGACY_HISTORY, KEYS.LEGACY_SCOREBOARD, KEYS.LEGACY_LAST_SCORED]
                 .forEach(removeRaw);
+        },
+
+        /** Last successful live response for a normalized location key. */
+        getCachedForecast(locationKey) {
+            if (!locationKey) return null;
+            const cache = readJSON(KEYS.FORECAST_CACHE, {});
+            const entry = cache && typeof cache === 'object' ? cache[locationKey] : null;
+            if (!entry || !entry.forecast || !entry.forecast.daily || !entry.savedAt) return null;
+            return entry;
+        },
+
+        saveCachedForecast(locationKey, entry) {
+            if (!locationKey || !entry || !entry.forecast || !entry.forecast.daily) return false;
+            const cache = readJSON(KEYS.FORECAST_CACHE, {});
+            const next = (cache && typeof cache === 'object' && !Array.isArray(cache)) ? cache : {};
+            next[locationKey] = { ...entry, savedAt: entry.savedAt || new Date().toISOString() };
+            const keys = Object.keys(next).sort((a, b) =>
+                String(next[b].savedAt || '').localeCompare(String(next[a].savedAt || ''))
+            );
+            keys.slice(5).forEach(key => delete next[key]);
+            return writeJSON(KEYS.FORECAST_CACHE, next);
         },
 
         /**

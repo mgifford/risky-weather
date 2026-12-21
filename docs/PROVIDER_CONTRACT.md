@@ -42,9 +42,11 @@ and its late result is ignored by a request token.
 
 In-memory caches are bounded: historical warming stripes (24-hour TTL), today's
 normals (6-hour TTL, at most 24 entries), and response caches are keyed by
-rounded coordinates where relevant. Verification results and forecast records
-are kept in browser storage under the v7 schema. No per-request cache busting
-is used.
+rounded coordinates where relevant. `forecast_cache_v1` keeps the last
+successful forecast/current response per location (at most five locations) for
+a failed-refresh stale display with its retrieval time. Verification results
+and forecast records are kept in browser storage under the v7 schema. No
+per-request cache busting is used.
 
 ## Measured fixture budget
 

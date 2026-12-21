@@ -662,3 +662,6 @@ html[data-theme="dark"] .rain-high, body.dark-theme .rain-high {
     text-align: center;
 }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border-width: 0; }
+
+/* Keep the status log from covering focused controls. */
+body { padding-bottom: 28px; }

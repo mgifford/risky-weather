@@ -41,11 +41,8 @@
     <!-- Canonical URL -->
     <link rel="canonical" href="https://mgifford.github.io/risky-weather/">
     
+    <meta data-bsky-post-id="33m7scihdvzc2l" />
     <link rel="stylesheet" href="style.css">
-    <!-- Use system font stack for performance and sustainability -->
-</head>
-<body>
-
     <link rel="icon" href="./favicon.ico" type="image/x-icon">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%23ffffff'/><g fill='%23f6c358'><circle cx='5' cy='5' r='3'/></g><g fill='%23cfd8dc'><path d='M10 9c-1-1-3-1-4 0-1 1-1 3 0 4s3 1 4 0 1-3 0-4z'/></g></svg>" type="image/svg+xml">
     <link rel="manifest" href="./site.webmanifest">
@@ -55,21 +52,25 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <link rel="mask-icon" href="./icons/icon.svg" color="#03a9f4">
     <meta name="apple-mobile-web-app-title" content="Risky Weather">
+    <!-- Use system font stack for performance and sustainability -->
+</head>
+<body>
+
     <header>
         <div style="display: flex; justify-content: space-between; align-items: flex-start;">
             <div style="flex: 1;">
                 <h1 data-i18n="ui.title">Risky <span style="color:var(--gem-color)">Weather</span></h1>
-                <p class="subtitle" data-i18n="ui.subtitle">Comparing Models & Assessing Uncertainty</p>
+                <p class="subtitle" data-i18n="ui.subtitle">Comparing Models &amp; Assessing Uncertainty</p>
             </div>
             <div style="display:flex; gap:8px; align-items:center;">
-                <button id="language-toggle-btn" class="language-toggle" title="Toggle language" aria-label="Toggle language"></button>
+                <button id="language-toggle-btn" class="language-toggle" title="Toggle language" aria-label="Toggle language" type="button"></button>
                 <div id="connection-indicator" class="connection-indicator" title="Click to check connection" aria-label="Connection status" role="button" tabindex="0" style="display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 4px; cursor: pointer; background: var(--card); border: 1px solid var(--border-color, #e0e0e0);">
                     <span class="connection-dot connected" style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: green; transition: background 0.3s;"></span>
                     <span class="connection-text" style="font-size: 0.8rem; color: var(--subtext);">Online</span>
                 </div>
                 <div id="theme-toggle" aria-label="Toggle theme" role="group" style="display:flex; gap:6px; align-items:center;">
-                    <button id="btn-light" class="theme-btn" title="Light mode" aria-label="Light mode" onclick="(function(){ document.body.classList.remove('dark-theme'); document.documentElement.removeAttribute('data-theme'); localStorage.setItem('preferred-theme','light'); document.getElementById('btn-light')?.setAttribute('aria-pressed','true'); document.getElementById('btn-dark')?.setAttribute('aria-pressed','false'); })()">☀️</button>
-                    <button id="btn-dark" class="theme-btn" title="Dark mode" aria-label="Dark mode" onclick="(function(){ document.body.classList.add('dark-theme'); document.documentElement.setAttribute('data-theme','dark'); localStorage.setItem('preferred-theme','dark'); document.getElementById('btn-dark')?.setAttribute('aria-pressed','true'); document.getElementById('btn-light')?.setAttribute('aria-pressed','false'); })()">🌙</button>
+                    <button id="btn-light" class="theme-btn" title="Light mode" aria-label="Light mode" onclick="(function(){ document.body.classList.remove('dark-theme'); document.documentElement.removeAttribute('data-theme'); localStorage.setItem('preferred-theme','light'); document.getElementById('btn-light')?.setAttribute('aria-pressed','true'); document.getElementById('btn-dark')?.setAttribute('aria-pressed','false'); })()" type="button">☀️</button>
+                    <button id="btn-dark" class="theme-btn" title="Dark mode" aria-label="Dark mode" onclick="(function(){ document.body.classList.add('dark-theme'); document.documentElement.setAttribute('data-theme','dark'); localStorage.setItem('preferred-theme','dark'); document.getElementById('btn-dark')?.setAttribute('aria-pressed','true'); document.getElementById('btn-light')?.setAttribute('aria-pressed','false'); })()" type="button">🌙</button>
                 </div>
             </div>
         </div>
@@ -93,8 +94,8 @@
             </div>
             <p id="location-source" style="font-size: 0.8rem; color: var(--subtext); margin: 6px 0 0 0;"></p>
             <div id="location-actions" style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">
-                <button id="use-device-location-btn" class="secondary-btn" type="button">Use my device location</button>
-                <button id="use-approx-location-btn" class="secondary-btn" type="button">Approximate from my IP address</button>
+                <button id="use-device-location-btn" class="secondary-btn" type="button" data-i18n="ui.useDeviceLocation">Use my device location</button>
+                <button id="use-approx-location-btn" class="secondary-btn" type="button" data-i18n="ui.useApproxLocation">Approximate from my IP address</button>
             </div>
             <p id="location-notice" role="status" aria-live="polite" hidden style="font-size: 0.85rem; color: var(--subtext); margin: 8px 0 0 0;"></p>
         </div>
@@ -110,6 +111,8 @@
     </header>
 
     <main>
+
+        <p id="data-freshness" role="status" aria-live="polite" hidden style="margin: 12px auto; max-width: 70ch; padding: 10px 12px; border-left: 4px solid #b26b00; background: var(--card); color: var(--text);"></p>
 
         <section id="weather-alerts-section" class="card hidden" aria-labelledby="alerts-heading">
             <div class="card-title">
@@ -215,9 +218,9 @@
                 <caption>Seven-day model comparison. The percentage is the maximum hourly precipitation probability for that local day, not a whole-day chance of precipitation. Temperatures are in °C; precipitation amounts in mm; snowfall in cm.</caption>
                 <thead>
                     <tr>
-                        <th class="col-day">Day</th>
-                        <th class="col-model" id="head-model-a">Model A</th>
-                        <th class="col-model" id="head-model-b">Model B</th>
+                        <th class="col-day" scope="col">Day</th>
+                        <th class="col-model" id="head-model-a" scope="col">Model A</th>
+                        <th class="col-model" id="head-model-b" scope="col">Model B</th>
                     </tr>
                 </thead>
                 <tbody id="forecast-list">
@@ -306,17 +309,17 @@
         <div id="random-sections"></div>
 
         <div style="text-align: center; margin: 20px 0;">
-            <button id="forget-location-btn" class="secondary-btn" type="button" style="margin: 4px;">Forget saved location</button>
-            <button id="clear-history-btn" class="secondary-btn" type="button" style="margin: 4px;">Clear forecast history</button>
+            <button id="forget-location-btn" class="secondary-btn" type="button" style="margin: 4px;" data-i18n="ui.forgetLocation">Forget saved location</button>
+            <button id="clear-history-btn" class="secondary-btn" type="button" style="margin: 4px;" data-i18n="ui.clearHistory">Clear forecast history</button>
             <button id="reset-btn" class="secondary-btn" data-i18n="ui.resetLocation" type="button" style="margin: 4px;">Reset saved data</button>
-            <button id="view-cache-btn" class="secondary-btn" data-i18n="ui.viewCache" style="margin: 4px;">View Cache</button>
+            <button id="view-cache-btn" class="secondary-btn" data-i18n="ui.viewCache" style="margin: 4px;" type="button">View Cache</button>
             <div style="position: relative; display: inline-block; margin-left: 10px;">
-                <button id="share-btn" class="secondary-btn" data-i18n="ui.shareLocation" aria-haspopup="menu" aria-expanded="false">🔗 Share</button>
+                <button id="share-btn" class="secondary-btn" data-i18n="ui.shareLocation" aria-haspopup="menu" aria-expanded="false" type="button">🔗 Share</button>
                 <div id="share-menu" role="menu" style="display: none; position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); background: var(--card); border: 1px solid var(--border-color, #e0e0e0); border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.15); min-width: 200px; margin-bottom: 8px; z-index: 1000; overflow: hidden;">
-                    <button id="share-copy-btn" role="menuitem" style="width: 100%; text-align: left; padding: 10px 16px; border: none; background: none; cursor: pointer; font-size: 0.9rem; color: var(--text); transition: background 0.2s;" onmouseover="this.style.background='color-mix(in srgb, var(--card) 70%, transparent)'" onmouseout="this.style.background='none'">📋 Copy Link</button>
-                    <button id="share-linkedin-btn" role="menuitem" style="width: 100%; text-align: left; padding: 10px 16px; border: none; background: none; cursor: pointer; font-size: 0.9rem; color: var(--text); transition: background 0.2s;" onmouseover="this.style.background='color-mix(in srgb, var(--card) 70%, transparent)'" onmouseout="this.style.background='none'">💼 Share on LinkedIn</button>
-                    <button id="share-mastodon-btn" role="menuitem" style="width: 100%; text-align: left; padding: 10px 16px; border: none; background: none; cursor: pointer; font-size: 0.9rem; color: var(--text); transition: background 0.2s;" onmouseover="this.style.background='color-mix(in srgb, var(--card) 70%, transparent)'" onmouseout="this.style.background='none'">🐘 Share on Mastodon</button>
-                    <button id="share-bluesky-btn" role="menuitem" style="width: 100%; text-align: left; padding: 10px 16px; border: none; background: none; cursor: pointer; font-size: 0.9rem; color: var(--text); transition: background 0.2s;" onmouseover="this.style.background='color-mix(in srgb, var(--card) 70%, transparent)'" onmouseout="this.style.background='none'">☁️ Share on Bluesky</button>
+                    <button id="share-copy-btn" role="menuitem" style="width: 100%; text-align: left; padding: 10px 16px; border: none; background: none; cursor: pointer; font-size: 0.9rem; color: var(--text); transition: background 0.2s;" onmouseover="this.style.background='color-mix(in srgb, var(--card) 70%, transparent)'" onmouseout="this.style.background='none'" type="button">📋 Copy Link</button>
+                    <button id="share-linkedin-btn" role="menuitem" style="width: 100%; text-align: left; padding: 10px 16px; border: none; background: none; cursor: pointer; font-size: 0.9rem; color: var(--text); transition: background 0.2s;" onmouseover="this.style.background='color-mix(in srgb, var(--card) 70%, transparent)'" onmouseout="this.style.background='none'" type="button">💼 Share on LinkedIn</button>
+                    <button id="share-mastodon-btn" role="menuitem" style="width: 100%; text-align: left; padding: 10px 16px; border: none; background: none; cursor: pointer; font-size: 0.9rem; color: var(--text); transition: background 0.2s;" onmouseover="this.style.background='color-mix(in srgb, var(--card) 70%, transparent)'" onmouseout="this.style.background='none'" type="button">🐘 Share on Mastodon</button>
+                    <button id="share-bluesky-btn" role="menuitem" style="width: 100%; text-align: left; padding: 10px 16px; border: none; background: none; cursor: pointer; font-size: 0.9rem; color: var(--text); transition: background 0.2s;" onmouseover="this.style.background='color-mix(in srgb, var(--card) 70%, transparent)'" onmouseout="this.style.background='none'" type="button">☁️ Share on Bluesky</button>
                 </div>
             </div>
         </div>
@@ -328,10 +331,10 @@
                 <a href="https://ipwho.is/" target="_blank" rel="noopener" style="color: inherit; text-decoration: underline;">IPWho.is</a>
             </p>
             <details id="privacy-and-location" style="text-align:left; max-width:70ch; margin:12px auto; font-size:0.85rem; color:var(--subtext);">
-                <summary style="cursor:pointer; font-weight:600;">Privacy, location and stored data</summary>
-                <p>Risky Weather runs in your browser. There are no accounts, analytics or advertising. Requests send the selected coordinates to <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> for forecast, geocoding and historical data. Environment Canada receives coordinates in the alert-feed path. Only if you choose those optional blocks do climate news RSS feeds and Climate Action Tracker send requests through public CORS proxies.</p>
-                <p>Nothing asks for your device location or your IP address until you press the matching button. &ldquo;Use my device location&rdquo; asks your browser for a precise position. &ldquo;Approximate from my IP address&rdquo; sends a request to ipwho.is; VPN and network routing can make the result wrong. Manual city search needs neither. Selected coordinates and forecast history are kept only in this browser&rsquo;s local storage; share links round coordinates to two decimals (about 1 km). No IP address is stored or written to the URL.</p>
-                <p>Storage retains at most 31 collection dates per location and no more than 180 days relative to that location&rsquo;s newest saved date. Use the buttons below to remember, forget, clear or reset data. &ldquo;Reset saved data&rdquo; removes app data but keeps your theme and language preference.</p>
+                <summary style="cursor:pointer; font-weight:600;" data-i18n="ui.privacySummary">Privacy, location and stored data</summary>
+                <p data-i18n="ui.privacyIntro">Risky Weather runs in your browser. There are no accounts, analytics or advertising. Requests send the selected coordinates to <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> for forecast, geocoding and historical data. Environment Canada receives coordinates in the alert-feed path. Only if you choose those optional blocks do climate news RSS feeds and Climate Action Tracker send requests through public CORS proxies.</p>
+                <p data-i18n="ui.privacyChoices">Nothing asks for your device location or your IP address until you press the matching button. &ldquo;Use my device location&rdquo; asks your browser for a precise position. &ldquo;Approximate from my IP address&rdquo; sends a request to ipwho.is; VPN and network routing can make the result wrong. Manual city search needs neither. Selected coordinates and forecast history are kept only in this browser&rsquo;s local storage; share links round coordinates to two decimals (about 1 km). No IP address is stored or written to the URL.</p>
+                <p data-i18n="ui.privacyStorage">Storage retains at most 31 collection dates per location and no more than 180 days relative to that location&rsquo;s newest saved date. Use the buttons below to remember, forget, clear or reset data. &ldquo;Reset saved data&rdquo; removes app data but keeps your theme and language preference.</p>
             </details>
 
             <p style="font-size: 0.85rem; color: var(--subtext); margin: 8px 0 0 0;">
@@ -344,7 +347,6 @@
             </p>
 
             <!-- Bluesky Footer -->
-<meta data-bsky-post-id="33m7scihdvzc2l" />
 <section class="post__likes" data-bsky-container>
   <h3 class="post__likesTitle">
     🦋 <span data-bsky-likes-count></span> likes on Bluesky
@@ -364,7 +366,7 @@
             <div role="dialog" aria-modal="true" aria-labelledby="cache-modal-title" style="background: var(--card); max-width: 700px; margin: 50px auto; padding: 30px; border-radius: 12px; max-height: 80vh; overflow-y: auto;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
                 <h2 id="cache-modal-title" style="margin: 0; font-size: 1.3rem;">📋 Cache Inspector</h2>
-                <button id="close-cache-btn" style="background: none; border: none; font-size: 1.5rem; cursor: pointer;">✕</button>
+                <button id="close-cache-btn" style="background: none; border: none; font-size: 1.5rem; cursor: pointer;" type="button">✕</button>
             </div>
             <div id="cache-content" style="font-family: monospace; font-size: 0.85rem; line-height: 1.6; color: var(--text);">
                 Loading cache...
@@ -374,11 +376,6 @@
     
     <div id="status-log" role="status" aria-live="polite">Status: Init</div>
     <div id="sr-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
-    <style>
-        /* Prevent focus being obscured by status log */
-        body { padding-bottom: 28px; }
-    </style>
-
     <!-- Module Scripts (load in dependency order) -->
     <script src="modules/i18n.js"></script>
     <script src="modules/verification.js"></script>

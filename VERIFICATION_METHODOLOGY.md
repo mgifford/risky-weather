@@ -21,7 +21,7 @@ These defects were confirmed by reading the baseline source in `modules/app.js`,
 | Verification could never reach older days | `runApp` saved today's record immediately before `checkHistory`; `checkHistory` read only the newest record and returned if its `savedDate` was today. |
 | Historical request did not contain the fields it scored | `fetchHistoricalDay` requested only `rain_sum`, while `checkHistory` read `temperature_2m_max`/`temperature_2m_min` as well as rainfall. |
 | History collisions | `Storage.saveForecastRecord` replaced by `savedDate` alone, so one city's or one model pair's record could overwrite another. `analyzeAllBattles` fetched actuals for `history[0]`'s coordinates and assumed every record belonged there. |
-| Zero substituted for unknown | `|| 0`, `: 0` and `: 0` defaults turned missing temperature/probability/observation values into a measured zero. |
+| Zero substituted for unknown | Fallback-to-zero expressions turned missing temperature, probability and observation values into a measured zero. |
 | Incomparable combined score | A 60/40 mix added a 0–100 percentage error to `tempError / 10`, then called the smaller number a "winner". The weights were not normalised to comparable units. |
 | Scenario data could enter live history | `forecastData` was modified by `Scenario.applyOverrides` and then passed directly to `saveForecastForHistory`; numeric overrides did not even set the simulation badge. |
 | `precipitation_probability_max` was described as a day-level chance | Labels and tooltips called it "Chance of precipitation" and gave coarse "out of 10" conversion buckets unrelated to the actual probability. |
@@ -337,8 +337,8 @@ npm run test:e2e      # Playwright: subpath load, reload idempotency, DOM fixtur
 npm run test:all      # all of the above
 ```
 
-Results on 2026-12-21 (Node v22.23.5): `npm test` = 85 tests, 85 pass;
-`npm run test:e2e` = 5 tests, 5 pass. Re-run rather than trusting these
+Results on 2026-12-21 (Node v22.23.5): `npm test` = 86 tests, 86 pass;
+`npm run test:e2e` = 9 tests, 9 pass. Re-run rather than trusting these
 numbers after changes.
 
 Unit test groups:
@@ -362,7 +362,7 @@ Unit test groups:
 - `tests/climate.test.js` — fixed clock/anchors, no Jan-1 budget reset,
   exhaustion/before-baseline handling, rounding, static summaries,
   accessibility attributes, retired duplicate sources.
-- `tests/location.test.js` and the storage additions — URL precedence/validation, zero coordinates, metadata, rounding, blocked-storage memory fallback.
+- `tests/location.test.js`, `tests/pwa.test.js` and the storage additions — URL precedence/validation, zero coordinates, metadata, rounding, blocked-storage memory fallback, manifest/service-worker contracts and cache state.
 - `tests/browser.test.js` — GitHub Pages subpath page load with mocked
   services, 7-day render, explicit probability semantics, empty battle state,
   reload idempotency, inert-text DOM fixtures, alert failure state and climate

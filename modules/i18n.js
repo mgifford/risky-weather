@@ -185,7 +185,15 @@ const I18n = (() => {
             'day.wednesday': 'Wednesday',
             'day.thursday': 'Thursday',
             'day.friday': 'Friday',
-            'day.saturday': 'Saturday'
+            'day.saturday': 'Saturday',
+            "ui.useDeviceLocation": "Use my device location",
+            "ui.useApproxLocation": "Approximate from my IP address",
+            "ui.forgetLocation": "Forget saved location",
+            "ui.clearHistory": "Clear forecast history",
+            "ui.privacySummary": "Privacy, location and stored data",
+            "ui.privacyIntro": "Risky Weather runs in your browser. There are no accounts, analytics or advertising. Requests send the selected coordinates to <a href=\"https://open-meteo.com/\" target=\"_blank\" rel=\"noopener\">Open-Meteo</a> for forecast, geocoding and historical data. Environment Canada receives coordinates in the alert-feed path. Only if you choose those optional blocks do climate news RSS feeds and Climate Action Tracker send requests through public CORS proxies.",
+            "ui.privacyChoices": "Nothing asks for your device location or your IP address until you press the matching button. \u201cUse my device location\u201d asks your browser for a precise position. \u201cApproximate from my IP address\u201d sends a request to ipwho.is; VPN and network routing can make the result wrong. Manual city search needs neither. Selected coordinates and forecast history are kept only in this browser\u2019s local storage; share links round coordinates to two decimals (about 1 km). No IP address is stored or written to the URL.",
+            "ui.privacyStorage": "Storage retains at most 31 collection dates per location and no more than 180 days relative to that location\u2019s newest saved date. Use the buttons below to remember, forget, clear or reset data. \u201cReset saved data\u201d removes app data but keeps your theme and language preference.",
         },
         fr: {
             // Messages d'état
@@ -362,7 +370,15 @@ const I18n = (() => {
             'day.wednesday': 'Mercredi',
             'day.thursday': 'Jeudi',
             'day.friday': 'Vendredi',
-            'day.saturday': 'Samedi'
+            'day.saturday': 'Samedi',
+            "ui.useDeviceLocation": "Utiliser la localisation de mon appareil",
+            "ui.useApproxLocation": "Localisation approximative par mon adresse IP",
+            "ui.forgetLocation": "Oublier l\u2019emplacement enregistr\u00e9",
+            "ui.clearHistory": "Effacer l\u2019historique des pr\u00e9visions",
+            "ui.privacySummary": "Confidentialit\u00e9, localisation et donn\u00e9es enregistr\u00e9es",
+            "ui.privacyIntro": "Risky Weather s\u2019ex\u00e9cute dans votre navigateur. Il n\u2019y a ni compte, ni analyse, ni publicit\u00e9. Les requ\u00eates envoient les coordonn\u00e9es s\u00e9lectionn\u00e9es \u00e0 <a href=\"https://open-meteo.com/\" target=\"_blank\" rel=\"noopener\">Open-Meteo</a> pour les pr\u00e9visions, le g\u00e9ocodage et les donn\u00e9es historiques. Environnement Canada re\u00e7oit les coordonn\u00e9es dans le chemin du flux d\u2019alertes. Les flux RSS de nouvelles climatiques et Climate Action Tracker n\u2019envoient des requ\u00eates par des mandataires CORS publics que si vous choisissez ces blocs facultatifs.",
+            "ui.privacyChoices": "Rien ne demande la localisation de votre appareil ni votre adresse IP avant que vous appuyiez sur le bouton correspondant. \u00ab Utiliser la localisation de mon appareil \u00bb demande une position pr\u00e9cise au navigateur. \u00ab Localisation approximative par mon adresse IP \u00bb envoie une requ\u00eate \u00e0 ipwho.is; un VPN ou le routage r\u00e9seau peut rendre le r\u00e9sultat inexact. La recherche manuelle de ville ne requiert ni l\u2019un ni l\u2019autre. Les coordonn\u00e9es s\u00e9lectionn\u00e9es et l\u2019historique des pr\u00e9visions restent uniquement dans le stockage local de ce navigateur; les liens partag\u00e9s arrondissent les coordonn\u00e9es \u00e0 deux d\u00e9cimales (environ 1 km). Aucune adresse IP n\u2019est enregistr\u00e9e ni \u00e9crite dans l\u2019URL.",
+            "ui.privacyStorage": "Le stockage conserve au plus 31 dates de collecte par emplacement et au plus 180 jours par rapport \u00e0 la date enregistr\u00e9e la plus r\u00e9cente de cet emplacement. Utilisez les boutons ci-dessous pour m\u00e9moriser, oublier, effacer ou r\u00e9initialiser les donn\u00e9es. \u00ab R\u00e9initialiser les donn\u00e9es enregistr\u00e9es \u00bb supprime les donn\u00e9es de l\u2019application mais conserve vos pr\u00e9f\u00e9rences de th\u00e8me et de langue.",
         }
     };
 

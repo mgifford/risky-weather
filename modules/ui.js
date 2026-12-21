@@ -298,6 +298,14 @@ const UI = (() => {
             else ELEMENTS.locationSource.removeAttribute('title');
         },
 
+        /** Show or hide a visible freshness/staleness message for displayed data. */
+        setDataFreshness(text) {
+            const el = document.getElementById('data-freshness');
+            if (!el) return;
+            el.textContent = text || '';
+            el.hidden = !text;
+        },
+
         /** Persistent, accessible notice for invalid URLs, privacy and storage issues. */
         setLocationNotice(text) {
             if (!ELEMENTS.locationNotice) return;
@@ -772,6 +780,7 @@ const UI = (() => {
                 history_v7: 'Up to 31 collection dates per location of normalized forecast snapshots',
                 verifications_v7: 'Verification results, keyed by record and valid date',
                 migration_v7: 'Timestamp and note about legacy v6 data migration',
+                forecast_cache_v1: 'Last successful forecast/current response per location with retrieval time; shown only after a failed refresh and marked stale',
                 history_v6: 'Legacy v6 forecasts — retained but marked unverified and not scored',
                 scoreboard_v6: 'Legacy v6 scoreboard — retained but no longer used or displayed',
                 last_scored_date_v6: 'Legacy v6 last-scored date — not used'
@@ -933,6 +942,29 @@ const UI = (() => {
             const buttonText = I18n.t('ui.toggleLanguage', nextLangName);
             console.log(`Setting language toggle button text: "${buttonText}" (current: ${currentLang}, next: ${nextLang})`);
             btn.textContent = buttonText;
+        },
+
+        /**
+         * Apply data-i18n attributes at startup (not only after a language click).
+         * Translations are app-owned strings; innerHTML is used only when the
+         * translated value contains known inline markup such as <strong>.
+         */
+        applyTranslations() {
+            document.querySelectorAll('[data-i18n]').forEach(el => {
+                const key = el.getAttribute('data-i18n');
+                const translated = I18n.t(key);
+                if (!translated || translated === key) return;
+                if (translated.includes('<')) el.innerHTML = translated;
+                else el.textContent = translated;
+            });
+            document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+                const value = I18n.t(el.getAttribute('data-i18n-placeholder'));
+                if (value) el.setAttribute('placeholder', value);
+            });
+            document.querySelectorAll('[data-i18n-title]').forEach(el => {
+                const value = I18n.t(el.getAttribute('data-i18n-title'));
+                if (value) el.setAttribute('title', value);
+            });
         },
 
         /**

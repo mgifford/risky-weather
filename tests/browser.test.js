@@ -12,6 +12,7 @@ const http = require('node:http');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const AxeBuilder = require('@axe-core/playwright').default;
 
 const ROOT = path.resolve(__dirname, '..');
 
@@ -130,6 +131,7 @@ async function installRoutes(page, options = {}) {
         });
       }
       if (params.has('models') && params.has('daily')) {
+        if (options.failForecast) return route.abort();
         const start = options.getForecastStart && options.getForecastStart();
         return route.fulfill({ json: forecastPayload(start, params.get('models')) });
       }
@@ -541,4 +543,131 @@ test('fresh visit: no automatic IP or device lookup; manual search chooses a val
   assert.equal(selected.params.blocks, 'education');
   assert.equal(selected.geo, 0);
   assert.equal(requestHosts.filter(host => host === 'ipwho.is').length, 0);
+});
+
+
+test('deterministic axe scan: mocked page has no serious or critical WCAG 2.2 A/AA violations', async t => {
+  const { server, port } = await startStaticServer();
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); server.close(); });
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await context.newPage();
+  await installRoutes(page);
+  await page.goto(`http://127.0.0.1:${port}${PREFIX}?lat=51.5074&lon=-0.1278&blocks=education`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa'])
+    .analyze();
+  const blocking = (results.violations || []).filter(v => ['serious', 'critical'].includes(v.impact));
+  const summary = blocking.map(v => `${v.id} (${v.impact}): ${v.nodes.length} node(s)`).join('; ');
+  assert.deepEqual(blocking.map(v => v.id), [], `axe findings: ${summary}`);
+  assert.equal(results.passes.length > 0, true);
+});
+
+
+test('a failed forecast refresh shows timestamped saved data with a visible stale label', async t => {
+  const { server, port } = await startStaticServer();
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); server.close(); });
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await context.newPage();
+  const routeOptions = {};
+  await installRoutes(page, routeOptions);
+  const url = `http://127.0.0.1:${port}${PREFIX}?lat=51.5074&lon=-0.1278&blocks=education`;
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+  const cachedBefore = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('forecast_cache_v1') || '{}')).length);
+  assert.equal(cachedBefore, 1);
+
+  routeOptions.failForecast = true;
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => {
+    const el = document.getElementById('data-freshness');
+    return el && !el.hidden && /may be stale/i.test(el.textContent);
+  }, null, { timeout: 15000 });
+  const stale = await page.evaluate(() => ({
+    text: document.getElementById('data-freshness').textContent,
+    rows: document.querySelectorAll('#forecast-list tr').length,
+    historyLength: JSON.parse(localStorage.getItem('history_v7') || '[]').length,
+    cacheEntries: Object.keys(JSON.parse(localStorage.getItem('forecast_cache_v1') || '{}')).length
+  }));
+  assert.match(stale.text, /Showing saved forecast data retrieved at/);
+  assert.match(stale.text, /It may be stale/);
+  assert.equal(stale.rows, 7);
+  assert.equal(stale.historyLength, 1, 'stale cached data must not be re-saved as a fresh forecast snapshot');
+  assert.equal(stale.cacheEntries, 1);
+
+  routeOptions.failForecast = false;
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+  assert.equal(await page.locator('#data-freshness').isHidden(), true);
+});
+
+test('service worker registers at the subpath scope and an offline reload uses cached app assets', async t => {
+  const { server, port } = await startStaticServer();
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); server.close(); });
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await installRoutes(page);
+  const url = `http://127.0.0.1:${port}${PREFIX}?lat=51.5074&lon=-0.1278&blocks=education`;
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+
+  const registration = await page.evaluate(async () => {
+    const ready = await navigator.serviceWorker.ready;
+    for (let i = 0; i < 100 && !navigator.serviceWorker.controller; i++) {
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    await caches.open('other-app-cache').then(cache => cache.put('/other-app', new Response('other app')));
+    return {
+      scope: ready.scope,
+      hasController: !!navigator.serviceWorker.controller,
+      caches: await caches.keys()
+    };
+  });
+  assert.equal(registration.scope, `http://127.0.0.1:${port}${PREFIX}`);
+  assert.equal(registration.hasController, true);
+  assert.ok(registration.caches.some(name => name.startsWith('risky-weather-')));
+
+  // Remove the Playwright route mocks so being offline really fails network.
+  await page.unroute('**/*');
+  await context.setOffline(true);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.getElementById('data-freshness') && !document.getElementById('data-freshness').hidden, null, { timeout: 15000 });
+  const offline = await page.evaluate(async () => ({
+    heading: document.querySelector('h1')?.textContent || '',
+    freshness: document.getElementById('data-freshness').textContent,
+    rows: document.querySelectorAll('#forecast-list tr').length,
+    caches: await caches.keys()
+  }));
+  assert.match(offline.heading, /Risky/);
+  assert.match(offline.freshness, /It may be stale/);
+  assert.equal(offline.rows, 7);
+  assert.ok(offline.caches.includes('other-app-cache'), 'unrelated origin cache must survive');
+  await context.setOffline(false);
+});
+
+test('a French URL language applies the new location and privacy strings on first load', async t => {
+  const { server, port } = await startStaticServer();
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); server.close(); });
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await context.newPage();
+  await installRoutes(page);
+  await page.goto(`http://127.0.0.1:${port}${PREFIX}?lat=51.5074&lon=-0.1278&lang=fr&blocks=education`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+  const text = await page.evaluate(() => ({
+    lang: document.documentElement.lang,
+    device: document.getElementById('use-device-location-btn').textContent,
+    approx: document.getElementById('use-approx-location-btn').textContent,
+    privacy: document.getElementById('privacy-and-location').querySelector('summary').textContent,
+    choices: document.querySelector('#privacy-and-location p:nth-of-type(2)')?.textContent || ''
+  }));
+  assert.equal(text.lang, 'fr');
+  assert.match(text.device, /Utiliser la localisation de mon appareil/);
+  assert.match(text.approx, /Localisation approximative par mon adresse IP/);
+  assert.match(text.privacy, /Confidentialité, localisation et données enregistrées/);
+  assert.match(text.choices, /Rien ne demande la localisation de votre appareil/);
 });
