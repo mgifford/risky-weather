@@ -144,6 +144,45 @@ Lab credential/project was created.
 - The site licence is still pending; adding WeatherNext attribution does not
   change that.
 
+## Partial 3R2 implementation: pure member validation and distribution
+
+`modules/weathernext_ensemble.js` now provides the first opt-in WeatherNext 2
+data contract, with no network, DOM, storage or scoring code and no page load
+integration. It records the provider, attribution, endpoint, expected 64
+members, 6-hour native cadence, 360-hour horizon and explicit non-capabilities
+(no WeatherNext 3 raw members, no probabilistic confidence interval and no
+global warming level claim).
+
+`summarizeTimeSlot(payload, { time })`:
+
+- requires the native hourly response (four 6-hour timestamps for a 24-hour
+  sample) and `°C` units, and rejects a mismatched cadence or unit;
+- reads only explicit `temperature_2m_memberNN` series;
+- reports the unsuffixed `temperature_2m` base series separately and never
+  includes it in the distribution, because its identity is not documented;
+- reports expected/usable member counts, absent member ids, per-time missing
+  or non-finite member values and `complete` separately;
+- uses Hyndman-Fan type 7 linear interpolation for p10/median/p90 and reports
+  n, min, max, mean, range and method. It never calls the range a confidence
+  interval or a probability;
+- returns `unavailable` with `no-ensemble-members` for a WeatherNext 3
+  mean/percentile-shaped payload instead of inventing members.
+
+A re-check on 2026-12-21 used `temporal_resolution=native` for one public
+location and one day. The response contained 4 timestamps (6-hour spacing),
+`temperature_2m`, member01 to member63 and `°C` units. The module therefore
+reports 63 usable explicit members and a missing member64 for that shape; it
+does not silently treat the base series as the 64th member.
+
+`tests/weathernext_ensemble.test.js` uses synthetic labelled fixtures for a
+complete 64-member set, the observed 63+base shape, missing/non-finite values,
+duplicate member identifiers, wrong units, non-native cadence and WeatherNext 3
+percentile-only data.
+
+This is not a complete 3R2 integration: there is no request adapter, UI,
+user-triggered fetch, cache, terms/attribution placement or live accessibility
+workflow yet. No WeatherNext request occurs on any page load.
+
 ## Recommended next step
 
 1. Treat this as a **go for a separate optional experiment**, not a default
