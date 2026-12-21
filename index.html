@@ -68,9 +68,10 @@
                     <span class="connection-dot connected" style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: green; transition: background 0.3s;"></span>
                     <span class="connection-text" style="font-size: 0.8rem; color: var(--subtext);">Online</span>
                 </div>
-                <div id="theme-toggle" aria-label="Toggle theme" role="group" style="display:flex; gap:6px; align-items:center;">
-                    <button id="btn-light" class="theme-btn" title="Light mode" aria-label="Light mode" onclick="(function(){ document.body.classList.remove('dark-theme'); document.documentElement.removeAttribute('data-theme'); localStorage.setItem('preferred-theme','light'); document.getElementById('btn-light')?.setAttribute('aria-pressed','true'); document.getElementById('btn-dark')?.setAttribute('aria-pressed','false'); })()" type="button">☀️</button>
-                    <button id="btn-dark" class="theme-btn" title="Dark mode" aria-label="Dark mode" onclick="(function(){ document.body.classList.add('dark-theme'); document.documentElement.setAttribute('data-theme','dark'); localStorage.setItem('preferred-theme','dark'); document.getElementById('btn-dark')?.setAttribute('aria-pressed','true'); document.getElementById('btn-light')?.setAttribute('aria-pressed','false'); })()" type="button">🌙</button>
+                <div id="theme-toggle" aria-label="Colour theme" role="group" style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                    <button id="btn-light" class="theme-btn" title="Light theme" aria-label="Light theme" aria-pressed="false" type="button">☀️</button>
+                    <button id="btn-dark" class="theme-btn" title="Dark theme" aria-label="Dark theme" aria-pressed="false" type="button">🌙</button>
+                    <button id="btn-system" class="theme-btn" title="Follow system colour theme" aria-label="System colour theme" aria-pressed="true" type="button">System</button>
                 </div>
             </div>
         </div>
@@ -418,58 +419,49 @@
             console.log('Cache Inspector opened');
         });
 
-        // Theme: initialize and bind toggle buttons here so theme works even
-        // if separate script files aren't loaded.
+        // Theme: System is the default. Light and Dark are explicit overrides.
         (function(){
             const root = document.documentElement;
-            function applyTheme(theme){
-                if(theme === 'dark'){
-                    root.setAttribute('data-theme','dark');
+            const names = ['light', 'dark', 'system'];
+            const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+            function readPreference() {
+                try {
+                    const p = localStorage.getItem('preferred-theme');
+                    return (p === 'light' || p === 'dark' || p === 'system') ? p : 'system';
+                } catch (e) { return 'system'; }
+            }
+            function applyTheme(preference) {
+                const resolved = preference === 'system'
+                    ? (mq && mq.matches ? 'dark' : 'light')
+                    : preference;
+                if (resolved === 'dark') {
+                    root.setAttribute('data-theme', 'dark');
                     document.body.classList.add('dark-theme');
-                    document.getElementById('btn-dark')?.setAttribute('aria-pressed','true');
-                    document.getElementById('btn-light')?.setAttribute('aria-pressed','false');
-                    const __btn_light = document.getElementById('btn-light');
-                    if (__btn_light) __btn_light.style.display = 'inline-block';
-                    document.getElementById('btn-light')?.setAttribute('aria-label','Switch to light mode');
-                    const __btn_dark = document.getElementById('btn-dark');
-                    if (__btn_dark) __btn_dark.style.display = 'none';
+                    root.style.colorScheme = 'dark';
                 } else {
                     root.removeAttribute('data-theme');
                     document.body.classList.remove('dark-theme');
-                    document.getElementById('btn-light')?.setAttribute('aria-pressed','true');
-                    document.getElementById('btn-dark')?.setAttribute('aria-pressed','false');
-                    const __btn_dark = document.getElementById('btn-dark');
-                    if (__btn_dark) __btn_dark.style.display = 'inline-block';
-                    document.getElementById('btn-dark')?.setAttribute('aria-label','Switch to dark mode');
-                    const __btn_light = document.getElementById('btn-light');
-                    if (__btn_light) __btn_light.style.display = 'none';
+                    root.style.colorScheme = 'light';
                 }
-            }
-
-            function initTheme(){
-                const saved = localStorage.getItem('preferred-theme');
-                if(saved === 'dark' || saved === 'light'){
-                    applyTheme(saved);
-                    return;
-                }
-                const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-                applyTheme(prefersDark ? 'dark' : 'light');
-                window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => {
-                    const stillSaved = localStorage.getItem('preferred-theme');
-                    if(!stillSaved) applyTheme(e.matches ? 'dark' : 'light');
+                names.forEach(name => {
+                    const button = document.getElementById('btn-' + name);
+                    if (button) button.setAttribute('aria-pressed', name === preference ? 'true' : 'false');
                 });
             }
-
-            // Run immediately (buttons exist before this script) and also
-            // keep the listener for completeness.
-            try { initTheme(); } catch(e) { console.warn('initTheme failed', e); }
-            const btnLight = document.getElementById('btn-light');
-            const btnDark = document.getElementById('btn-dark');
-            if (btnLight) btnLight.addEventListener('click', () => { applyTheme('light'); localStorage.setItem('preferred-theme','light'); });
-            if (btnDark) btnDark.addEventListener('click', () => { applyTheme('dark'); localStorage.setItem('preferred-theme','dark'); });
-            document.addEventListener('DOMContentLoaded', () => {
-                initTheme();
+            function chooseTheme(preference) {
+                try { localStorage.setItem('preferred-theme', preference); } catch (e) {}
+                applyTheme(preference);
+            }
+            names.forEach(name => {
+                const button = document.getElementById('btn-' + name);
+                if (button) button.addEventListener('click', () => chooseTheme(name));
             });
+            if (mq) {
+                const onSystemChange = () => { if (readPreference() === 'system') applyTheme('system'); };
+                if (mq.addEventListener) mq.addEventListener('change', onSystemChange);
+                else if (mq.addListener) mq.addListener(onSystemChange);
+            }
+            applyTheme(readPreference());
         })();
 
         App.init();

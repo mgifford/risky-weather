@@ -1,85 +1,90 @@
+# Design tokens and theme preferences
 
-> **Status: historical document (reviewed 2026-12-21).** Some details in this file describe
-> an earlier architecture or API plan. The current contracts are
-> [VERIFICATION_METHODOLOGY.md](VERIFICATION_METHODOLOGY.md),
-> [docs/PROVIDER_CONTRACT.md](docs/PROVIDER_CONTRACT.md),
-> [docs/PRIVACY_AND_DATA.md](docs/PRIVACY_AND_DATA.md) and [README.md](README.md).
-> See [docs/DOCUMENT_STATUS.md](docs/DOCUMENT_STATUS.md).
-**Design Tokens & Color Governance — Risky Weather**
+Current foundation for Phase 2A, reviewed 2026-12-21. This is a partial
+migration, not a claim that every legacy colour has moved to a token yet.
 
-Purpose
-- Provide a concise, governance-friendly specification of semantic design tokens for colors and accessibility guidance for the Risky Weather project.
-- Enable consistent light/dark theming, clear ownership for color changes, and easy verification of accessibility (contrast) requirements.
+## Source of truth
 
-Scope
-- This document defines the minimal token set required for the UI today (typography, backgrounds, accents, links, component-level tokens) and rules for usage and review.
+`style.css` starts with `:root` light tokens and a single
+`html[data-theme="dark"], body.dark-theme` override block. The measured,
+contrast-tested core roles are:
 
-Governance Summary
-- Owner: Frontend team (or individual name/email)
-- Change process: Any token change must be proposed as a PR with:
-  - Rationale for change
-  - Before/after screenshots (light & dark)
-  - Contrast verification results (WCAG AA) for affected pairs
-  - Approval from accessibility reviewer (design/accessibility owner)
-- Rollback: Token changes require a follow-up PR to revert if regressions are found.
+| Role | Light | Dark | Meaning |
+|---|---|---|---|
+| `--bg` / `--surface` | `#f4f6f8` | `#0f1724` | page canvas |
+| `--card` / `--surface-raised` | `#ffffff` | `#0b1220` | cards and raised surfaces |
+| `--text` | `#2d3748` | `#e6eef8` | primary text |
+| `--subtext` / `--text-muted` | `#4a5568` | `#cbd5e1` | muted supporting text |
+| `--highlight` / `--link` | `#1e3a8a` | `#9bd3ff` | links and primary accent |
+| `--accent` / `--danger` | `#c53030` | `#ff4d4d` | warning/alert emphasis |
+| `--focus-ring` | `#1e3a8a` | `#9bd3ff` | visible focus outline |
+| `--control-bg` | `#ffffff` | `#111c30` | theme controls and form surfaces |
+| `--control-text` | `var(--text)` | `var(--text)` | text on a control surface |
+| `--control-border` | `#718096` | `#7385a3` | control boundary |
 
-Token Naming Principles
-- Use semantic names (purpose) not visual descriptions (avoid `--blue`, prefer `--link`).
-- Keep tokens small and composable: global tokens first, component tokens derived from them.
-- Use `--` prefix and kebab-case.
+Model identity remains `--gem-color`, `--euro-color` and `--gfs-color`; these
+are identifiers, not meanings. Model names and text are always present, so
+colour is not the only identifier. Other data-driven encodings (rain
+categories, uncertainty badges, alert states) also have visible text or
+numbers. The existing dynamic style mappings are retained where a data value
+drives a colour.
 
-Suggested Global Tokens
-- Seed / Brand
-  - `--seed` (single hue used to generate accent variations)
-- Canvas / Surfaces
-  - `--canvas` (page background)
-  - `--card` (card background)
-- Text
-  - `--text` (primary text)
-  - `--muted` / `--subtext` (secondary text)
-  - `--inverse-text` (for text on dark backgrounds)
-- Interactive
-  - `--link` / `--link-hover`
-  - `--button-bg` / `--button-text`
-- Semantic intent
-  - `--accent` (danger/alert)
-  - `--accent-strong` / `--accent-weak`
-  - `--success`, `--warning`, `--info`
-- Utilities
-  - `--focus-ring`
+## Measured contrast
 
-Component Tokens (examples)
-- `--carbon-countdown` (used by carbon countdown component)
-- `--carbon-ref` (small reference links)
-- `--cat-rating-critically`, `--cat-rating-highly`, etc.
+`tests/theme-contrast.test.js` parses the token blocks and checks:
 
-Light/Dark strategy
-- Define tokens in `:root` for light defaults.
-- Override only changed tokens in `html[data-theme="dark"]`.
-- Avoid duplicating component logic — derive component tokens from global tokens.
+- text, muted text, links and danger colour on both page and card surfaces
+  are at least 4.5:1 in both themes;
+- the focus ring is at least 3:1 against page and card surfaces;
+- control text is at least 4.5:1 on its control background and the control
+  border is at least 3:1 against the page.
 
-Accessibility Rules
-- All foreground/background pairs must meet WCAG AA (4.5:1) for normal text, 3:1 for large text where applicable.
-- Run automated contrast checks as part of PR validation.
+The light text pair is 11.07:1 on the page and 11.99:1 on a card. The dark
+text pair is 15.36:1 and 16.00:1. Run `npm test` to re-check all pairs.
 
-Developer Guidance
-- Never use inline `style="color:..."` in markup. Instead add a semantic class and use tokens in CSS.
-- Examples:
-  - `p { color: var(--text); }`
-  - `.card { background: var(--card); color: var(--text); }`
+## Theme preference
 
-PR Checklist for Token Changes
-- [ ] Update `design-tokens.md` with the change rationale
-- [ ] Provide screenshots (light + dark)
-- [ ] Provide contrast calculations for changed tokens
-- [ ] Accessibility reviewer sign-off
-- [ ] Update any dependent components or styles
+The theme group has three buttons: Light, Dark and System. System is the
+default when no explicit choice is saved. It follows
+`prefers-color-scheme` and responds to live changes. A Light or Dark choice
+overrides the system setting and is stored in local storage as
+`preferred-theme`. The resolved theme sets `data-theme="dark"` and the
+`dark-theme` class when dark, otherwise removes them, and sets CSS
+`color-scheme` for native controls. The choice persists across reloads and
+resets.
 
-Next steps
-- Create a `design-tokens.css` file and integrate tokens into `style.css` (I can scaffold this).
-- Run a conservative repo-wide replacement plan to remove inline color attributes and map them to tokens.
+## Preference media queries
 
-Notes / References
-- Palette generator example: https://thisisfranciswu.com/enterprise-ui-palette-generator/
-- WCAG color-contrast guidance: https://www.w3.org/WAI/WCAG21/Understanding/contrast-minimum.html
+- `prefers-contrast: more` strengthens the core tokens and adds thicker
+  boundaries to cards and controls. It is a user preference, not a claim that
+  every component has passed a separate high-contrast audit.
+- `prefers-reduced-motion: reduce` shortens transitions and animations.
+  Existing climate counters already pause or use static summaries when that
+  preference is set.
+- `forced-colors: active` restores system `Highlight` and `CanvasText` for
+  focus and boundaries; data visualizations keep accessible text alternatives.
+- `color-scheme` is set in both token blocks.
 
+## Usage rules
+
+1. Use semantic role tokens for new colour or focus work. Named component
+   aliases may derive from them.
+2. Derive dark values only in the single dark token block. Do not add a new
+   repeat of the token values.
+3. Never use colour alone to carry a meaning: include a label, number, icon
+   with an accessible name, pattern or table value.
+4. Focus indicators need 3:1 contrast and must remain visible in both themes.
+5. Keep data-driven visual encodings mapped through documented classes or
+   styles; they are allowed where they carry real data.
+
+## Remaining 2A work
+
+This slice adds the core tokens, theme preference, focus token, media
+queries and contrast tests. It does not finish the full audit of hardcoded
+colours, inline styles, duplicated dark-mode selectors or `!important`
+overrides across every optional block. Those are still listed for Phase 2A in
+#13 and must not be treated as complete.
+
+References: [WCAG 2.2](https://www.w3.org/TR/WCAG22/),
+[WAI-ARIA Authoring Practices](https://www.w3.org/WAI/ARIA/apg/),
+[WCAG contrast minimum](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html).

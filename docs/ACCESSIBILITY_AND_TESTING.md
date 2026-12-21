@@ -26,7 +26,10 @@ checks real service-worker registration at the subpath plus an offline reload
 with an unrelated cache preserved. Unit-preference browser tests cover automatic
 US-country detection, explicit override persistence, a no-refetch assertion and
 unchanged history/verification storage; `tests/units.test.js` covers the
-conversion formulas and zero/negative/missing/delta cases.
+conversion formulas and zero/negative/missing/delta cases. `tests/theme-contrast.test.js`
+checks the measured light/dark token pairs and focus-ring contrast. The theme
+browser test covers System default, explicit Light persistence, live colour
+scheme changes and aria-pressed state.
 
 Automation catches only a subset of accessibility issues. It does not test:
 
