@@ -6,6 +6,8 @@
 const UI = (() => {
     const ELEMENTS = {
         location: document.getElementById('location-display'),
+        locationSource: document.getElementById('location-source'),
+        locationNotice: document.getElementById('location-notice'),
         ipDisplay: document.getElementById('ip-display'),
         storageDisplay: document.getElementById('storage-display'),
         labelA: document.getElementById('label-model-a'),
@@ -53,6 +55,7 @@ const UI = (() => {
 
     let currentLessonIndex = 0;
     let searchTimeout = null;
+    let searchSequence = 0;
 
     /**
      * Small DOM helper. All dynamic values are written with textContent or
@@ -284,7 +287,23 @@ const UI = (() => {
          * Update location display
          */
         setLocation(city) {
-            ELEMENTS.location.innerText = city;
+            ELEMENTS.location.innerText = city || 'Location';
+        },
+
+        /** Show how the location was chosen (shared link, manual city, device, IP, example). */
+        setLocationSource(label, selection) {
+            if (!ELEMENTS.locationSource) return;
+            ELEMENTS.locationSource.textContent = label || '';
+            if (selection && selection.timezone) ELEMENTS.locationSource.title = 'Timezone: ' + selection.timezone;
+            else ELEMENTS.locationSource.removeAttribute('title');
+        },
+
+        /** Persistent, accessible notice for invalid URLs, privacy and storage issues. */
+        setLocationNotice(text) {
+            if (!ELEMENTS.locationNotice) return;
+            const message = text ? String(text) : '';
+            ELEMENTS.locationNotice.textContent = message;
+            ELEMENTS.locationNotice.hidden = message.length === 0;
         },
 
         /**
@@ -742,9 +761,12 @@ const UI = (() => {
             const safeParse = raw => {
                 try { return raw ? JSON.parse(raw) : null; } catch (error) { return null; }
             };
-            const location = safeParse(localStorage.getItem('user_loc_v6'));
+            const location = typeof Storage.getLocation === 'function'
+                ? Storage.getLocation()
+                : safeParse(localStorage.getItem('user_loc_v6'));
             const history = typeof Storage.getHistoricalForecasts === 'function' ? Storage.getHistoricalForecasts() : [];
             const verifications = typeof Storage.getVerifications === 'function' ? Storage.getVerifications() : {};
+            const storageStatus = typeof Storage.getStorageStatus === 'function' ? Storage.getStorageStatus() : null;
             const description = {
                 user_loc_v6: 'Your saved location (city, latitude, longitude)',
                 history_v7: 'Up to 31 collection dates per location of normalized forecast snapshots',
@@ -754,10 +776,18 @@ const UI = (() => {
                 scoreboard_v6: 'Legacy v6 scoreboard — retained but no longer used or displayed',
                 last_scored_date_v6: 'Legacy v6 last-scored date — not used'
             };
-            const allKeys = Object.keys(localStorage).filter(key =>
-                Object.prototype.hasOwnProperty.call(description, key) ||
-                key.startsWith('riskyWeather:') || key === 'preferred-theme'
-            ).sort();
+            let allKeys = [];
+            let approximateBytes = 0;
+            try {
+                allKeys = Object.keys(localStorage).filter(key =>
+                    Object.prototype.hasOwnProperty.call(description, key) ||
+                    key.startsWith('riskyWeather:') || key === 'preferred-theme' ||
+                    key === 'app_language'
+                ).sort();
+                allKeys.forEach(key => { approximateBytes += (localStorage.getItem(key) || '').length; });
+            } catch (error) {
+                allKeys = [];
+            }
 
             content.textContent = '';
             content.style.cssText = 'font-family: monospace; font-size: 0.85rem; line-height: 1.6; color: var(--text);';
@@ -786,8 +816,25 @@ const UI = (() => {
             const statusLines = [
                 `Normalized forecast snapshots: ${history.filter(record => record && !record.legacy).length}`,
                 `Legacy unverified records: ${history.filter(record => record && record.legacy).length}`,
-                `Saved verification results: ${Object.keys(verifications).length}`
+                `Saved verification results: ${Object.keys(verifications).length}`,
+                `Approximate stored text size: ${approximateBytes} characters (${(approximateBytes / 1024).toFixed(1)} KB)`,
+                `Retention: at most 31 collection dates per location and 180 days relative to that location's newest saved date`,
+                storageStatus && !storageStatus.persistent
+                    ? 'Browser storage is unavailable; values are kept in memory for this visit only.'
+                    : 'Browser storage: persistent for this browser'
             ];
+            const dates = history.filter(record => record && record.savedDate)
+                .map(record => record.savedDate).sort();
+            if (dates.length) statusLines.push(`Collection dates: ${dates[0]} to ${dates[dates.length - 1]}`);
+            const byLocation = {};
+            history.filter(record => record && !record.legacy).forEach(record => {
+                const key = record.location?.key || 'unknown';
+                if (!byLocation[key]) byLocation[key] = { count: 0, city: record.location?.city || '' };
+                byLocation[key].count++;
+            });
+            Object.entries(byLocation).forEach(([key, info]) => {
+                statusLines.push(`Coverage: ${info.city || 'Unnamed location'} (${key}) — ${info.count} snapshot(s)`);
+            });
             addBox(makeElement('div', { text: statusLines.join('\n'), style: { whiteSpace: 'pre-wrap' } }));
 
             addHeading('All stored app keys');
@@ -821,6 +868,13 @@ const UI = (() => {
             });
             content.appendChild(pre);
             modal.style.display = 'block';
+        },
+
+        /** Clear the latest-verification example after history is erased. */
+        clearRealityCheck() {
+            if (ELEMENTS.realityContent) ELEMENTS.realityContent.textContent = '';
+            if (ELEMENTS.winnerDisplay) ELEMENTS.winnerDisplay.textContent = '';
+            if (ELEMENTS.realityCheck) ELEMENTS.realityCheck.classList.add('hidden');
         },
 
         /**
@@ -1125,19 +1179,21 @@ const UI = (() => {
             // Handle input with debouncing
             ELEMENTS.citySearchInput.addEventListener('input', async (e) => {
                 const query = e.target.value.trim();
-                
+                const requestId = ++searchSequence;
+
                 // Clear previous timeout
                 if (searchTimeout) clearTimeout(searchTimeout);
-                
+
                 if (query.length < 2) {
                     ELEMENTS.citySearchResults.style.display = 'none';
                     ELEMENTS.citySearchInput.setAttribute('aria-expanded', 'false');
                     return;
                 }
 
-                // Debounce search
+                // Debounce search and ignore out-of-order results.
                 searchTimeout = setTimeout(async () => {
                     const results = await Geo.searchCities(query);
+                    if (requestId !== searchSequence) return;
                     this.displayCityResults(results, onCitySelect);
                 }, 300);
             });
@@ -1236,7 +1292,7 @@ const UI = (() => {
                     ELEMENTS.citySearchInput.value = name;
                     container.style.display = 'none';
                     ELEMENTS.citySearchInput.setAttribute('aria-expanded', 'false');
-                    if (onCitySelect) onCitySelect(lat, lon, cityName);
+                    if (onCitySelect) onCitySelect(lat, lon, cityName, city);
                 });
                 li.addEventListener('keydown', event => {
                     if (event.key === 'Enter') {

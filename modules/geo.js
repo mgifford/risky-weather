@@ -7,79 +7,83 @@ const Geo = (() => {
     const GEO_TIMEOUT = 5000; // Increased to handle VPNs
 
     /**
-     * Get current position from browser geolocation
-     * Falls back to IP-based geolocation if browser geolocation fails/times out
+     * Ask the browser for a precise position. Call only from an explicit user
+     * action. This never calls an IP service: a denial or timeout is final
+     * until the user chooses to try again.
      */
     function getCurrentPosition() {
-        return new Promise(async (resolve, reject) => {
+        return new Promise((resolve, reject) => {
             if (!navigator.geolocation) {
-                console.log('Browser geolocation not supported, trying IP-based geolocation');
-                return tryIPGeolocation(resolve, reject);
+                reject(new Error('This browser does not support device location. Search for a city instead.'));
+                return;
             }
 
+            let settled = false;
             const timeoutId = setTimeout(() => {
-                console.log('Browser geolocation timed out, trying IP-based geolocation');
-                clearTimeout(timeoutId);
-                tryIPGeolocation(resolve, reject);
+                if (settled) return;
+                settled = true;
+                reject(new Error('Device location timed out. Search for a city or try again.'));
             }, GEO_TIMEOUT);
 
             navigator.geolocation.getCurrentPosition(
                 (position) => {
+                    if (settled) return;
+                    settled = true;
                     clearTimeout(timeoutId);
-                    console.log(`Browser geolocation succeeded: ${position.coords.latitude}, ${position.coords.longitude}`);
                     resolve({
                         lat: position.coords.latitude,
                         lon: position.coords.longitude
                     });
                 },
                 (error) => {
+                    if (settled) return;
+                    settled = true;
                     clearTimeout(timeoutId);
-                    console.log(`Browser geolocation failed: ${error.message}, trying IP-based`);
-                    tryIPGeolocation(resolve, reject);
-                }
+                    reject(new Error(error && error.message ? error.message : 'Device location permission was denied.'));
+                },
+                { enableHighAccuracy: false, timeout: GEO_TIMEOUT, maximumAge: 300000 }
             );
         });
     }
 
     /**
-     * Fallback: Get location from IP address using ipwho.is
-     * Works reliably even with VPNs, no API key required
+     * Explicit approximate location lookup. The interface must disclose that
+     * this sends a request to ipwho.is and that VPN/IP locations can be wrong.
+     * Only coordinates, city/region/country and timezone are returned; the IP
+     * address is deliberately not kept or displayed.
      */
-    async function tryIPGeolocation(resolve, reject) {
+    async function getApproximateLocation() {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 5000);
         try {
-            const response = await fetch('https://ipwho.is/', {
-                signal: AbortSignal.timeout(5000)
-            });
-
+            const response = await fetch('https://ipwho.is/', { signal: controller.signal });
             if (!response.ok) throw new Error(`ipwho.is returned ${response.status}`);
             const data = await response.json();
-
-            if (!data.success && data.success !== undefined) {
-                throw new Error(`ipwho.is failure: ${data.message || 'Unknown error'}`);
-            }
-
-            if (data.latitude != null && data.longitude != null) {
-                console.log(`IP-based geolocation: ${data.city}, ${data.country_code} (${data.latitude}, ${data.longitude})`);
-                resolve({
-                    lat: data.latitude,
-                    lon: data.longitude,
-                    city: data.city || `${data.region || data.country_code}`, // Fallback to region/country if no city
-                    ip: data.ip // Store the IP address for display
-                });
-            } else {
-                reject(new Error('IP geolocation returned invalid coordinates'));
-            }
-        } catch (error) {
-            console.error(`IP-based geolocation failed: ${error.message}`);
-            reject(new Error(`IP geolocation failed: ${error.message}`));
+            if (data.success === false) throw new Error(data.message || 'ipwho.is could not determine an approximate location.');
+            if (typeof Location === 'undefined') throw new Error('Location validation is unavailable.');
+            const selection = Location.normalize({
+                name: data.city || data.region || data.country || 'Approximate location',
+                region: data.region || '',
+                country: data.country || '',
+                countryCode: data.country_code || '',
+                timezone: data.timezone && data.timezone.id ? data.timezone.id : null,
+                lat: data.latitude,
+                lon: data.longitude,
+                source: 'ip'
+            });
+            if (!selection) throw new Error('The approximate location service returned invalid coordinates.');
+            return selection;
+        } finally {
+            clearTimeout(timeoutId);
         }
     }
 
     /**
      * Get model configuration based on location
      */
-    function getModelConfig(lat, lon) {
-        const isCanada = Calculations.isCanadianLocation(lat, lon);
+    function getModelConfig(lat, lon, countryCode = null) {
+        const code = countryCode ? String(countryCode).toUpperCase() : null;
+        const isCanada = code ? code === 'CA' : Calculations.isCanadianLocation(lat, lon);
 
         return {
             isCanada,
@@ -96,8 +100,9 @@ const Geo = (() => {
      * Get official weather links for location
      * Returns array of links with region-specific primary sources
      */
-    function getOfficialLinks(lat, lon, isCanada, cityName) {
+    function getOfficialLinks(lat, lon, isCanada, cityName, countryCode = null) {
         const links = [];
+        const code = countryCode ? String(countryCode).toUpperCase() : null;
 
         if (isCanada) {
             // PRIMARY: Environment Canada
@@ -116,7 +121,7 @@ const Geo = (() => {
                 color: 'var(--euro-color)',
                 isPrimary: false
             });
-        } else if (isUK(lat, lon)) {
+        } else if (code ? code === 'GB' : isUK(lat, lon)) {
             // PRIMARY: BBC Weather - use city name for accurate location
             const bbcUrl = cityName 
                 ? `https://www.bbc.co.uk/weather/search?s=${encodeURIComponent(cityName)}`
@@ -136,7 +141,7 @@ const Geo = (() => {
                 color: 'var(--euro-color)',
                 isPrimary: false
             });
-        } else if (isEurope(lat, lon)) {
+        } else if (code ? false : isEurope(lat, lon)) {
             // PRIMARY: Windy for Europe
             links.push({
                 href: `https://www.windy.com/${lat}/${lon}?${lat},${lon},9`,
@@ -152,7 +157,7 @@ const Geo = (() => {
                 color: '#2B6CB0',
                 isPrimary: false
             });
-        } else if (isUSA(lat, lon)) {
+        } else if (code ? code === 'US' : isUSA(lat, lon)) {
             // PRIMARY: National Weather Service (USA)
             links.push({
                 href: `https://www.weather.gov/`,
@@ -301,6 +306,8 @@ const Geo = (() => {
                                 region: result.admin1 || '',
                                 country: result.country,
                                 countryCode: result.country_code,
+                                id: result.id,
+                                timezone: result.timezone || null,
                                 lat: result.latitude,
                                 lon: result.longitude,
                                 displayName: parts.filter(Boolean).join(', ')
@@ -356,6 +363,7 @@ const Geo = (() => {
 
     return {
         getCurrentPosition,
+        getApproximateLocation,
         getModelConfig,
         getOfficialLinks,
         searchCities,

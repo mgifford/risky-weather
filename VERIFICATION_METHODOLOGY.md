@@ -333,12 +333,12 @@ weather API.
 
 ```bash
 npm test              # unit + mocked verification-flow tests (node:test)
-npm run test:browser  # Playwright: subpath load, reload idempotency, DOM fixtures
+npm run test:e2e      # Playwright: subpath load, reload idempotency, DOM fixtures (alias: test:browser)
 npm run test:all      # all of the above
 ```
 
-Results on 2026-12-20 (Node v22.23.5): `npm test` = 71 tests, 71 pass;
-`npm run test:browser` = 4 tests, 4 pass. Re-run rather than trusting these
+Results on 2026-12-21 (Node v22.23.5): `npm test` = 85 tests, 85 pass;
+`npm run test:e2e` = 5 tests, 5 pass. Re-run rather than trusting these
 numbers after changes.
 
 Unit test groups:
@@ -362,6 +362,7 @@ Unit test groups:
 - `tests/climate.test.js` — fixed clock/anchors, no Jan-1 budget reset,
   exhaustion/before-baseline handling, rounding, static summaries,
   accessibility attributes, retired duplicate sources.
+- `tests/location.test.js` and the storage additions — URL precedence/validation, zero coordinates, metadata, rounding, blocked-storage memory fallback.
 - `tests/browser.test.js` — GitHub Pages subpath page load with mocked
   services, 7-day render, explicit probability semantics, empty battle state,
   reload idempotency, inert-text DOM fixtures, alert failure state and climate

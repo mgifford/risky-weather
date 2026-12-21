@@ -1,0 +1,46 @@
+# Pull-request and main checks. No secrets are needed; pull requests from
+# forks get a read-only token. Actions are pinned to commit SHAs.
+name: ci
+
+"on":
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      # actions/checkout v7.0.1, commit-pinned.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      # actions/setup-node v6, commit-pinned.
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Unit and mocked verification-flow tests
+        run: npm test
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Browser tests (mocked services, GitHub Pages subpath)
+        run: npm run test:e2e
+
+      - name: Supplemental static security scan
+        run: npm run ci:security

@@ -1,5 +1,13 @@
 # API Optimization Plan: Reducing Redundant Calls
 
+> **Status: historical document (reviewed 2026-12-21).** Some details in this file describe
+> an earlier architecture or API plan. The current contracts are
+> [VERIFICATION_METHODOLOGY.md](VERIFICATION_METHODOLOGY.md),
+> [docs/PROVIDER_CONTRACT.md](docs/PROVIDER_CONTRACT.md),
+> [docs/PRIVACY_AND_DATA.md](docs/PRIVACY_AND_DATA.md) and [README.md](README.md).
+> See [docs/DOCUMENT_STATUS.md](docs/DOCUMENT_STATUS.md).
+
+
 ## Overview
 With the recent expansion to evaluate all dates in historical forecasts (not just the save date), API calls have multiplied exponentially. This document maps all API calls and proposes consolidation strategies.
 

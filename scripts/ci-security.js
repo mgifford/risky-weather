@@ -4,12 +4,14 @@
 const fs = require('fs/promises');
 const path = require('path');
 
-const targetDir = path.resolve(process.cwd(), process.env.DOCS_DIR || 'docs');
+// Scan the actual static application by default. Set DOCS_DIR to narrow it.
+const targetDir = path.resolve(process.cwd(), process.env.DOCS_DIR || '.');
+const SKIP_DIRS = new Set(['node_modules', '.git', '.npm-cache', 'test-results', 'playwright-report']);
 
 (async () => {
   const exists = await pathExists(targetDir);
   if (!exists) {
-    console.error(`docs directory not found at ${targetDir}. Populate docs/ before running the security scan.`);
+    console.error(`Static site directory not found at ${targetDir}. Set DOCS_DIR to the directory containing index.html.`);
     process.exit(1);
   }
 
@@ -78,7 +80,7 @@ async function collectHtmlFiles(dir) {
   const files = [];
   for (const entry of entries) {
     const fullPath = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
+    if (entry.isDirectory() && !SKIP_DIRS.has(entry.name)) {
       files.push(...(await collectHtmlFiles(fullPath)));
     } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.html')) {
       files.push(fullPath);

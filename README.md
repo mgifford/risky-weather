@@ -1,167 +1,136 @@
-Here is a comprehensive `README.md` that you can include in your repository. It documents the philosophy, educational goals, technical evolution, and the collaborative process we went through to build it.
+# Risky Weather
 
----
+Risky Weather is a static, browser-only educational app that compares weather
+forecast models alongside climate context. It is not an official forecast,
+warning service, or safety-critical decision tool. Model output is uncertain,
+and agreement between models does not prove accuracy.
 
-# Weather vs. Risk: A Climate Literacy Project
+## Run locally
 
-## 🏗️ Architecture
-
-**This project now uses a modular JavaScript architecture for better maintainability and scalability.**
-
-- **[ARCHITECTURE.md](./ARCHITECTURE.md)** - Detailed module structure and dependency graph
-- **[DEVELOPMENT.md](./DEVELOPMENT.md)** - Developer guide for adding features and fixing bugs
-
-The codebase is organized into 6 independent modules:
-- `storage.js` - LocalStorage operations
-- `calculations.js` - Business logic & data processing  
-
-# Weather vs. Risk: A Climate Literacy Project
-
-This repository contains a client-side, single-page web app that helps people learn probabilistic thinking, model uncertainty, and climate context by comparing competing weather forecast models and local observations.
-
----
-
-## Quick Highlights
-- **Bilingual UI:** English and French support with browser default detection and a language toggle.
-- **IP Geolocation & Fallbacks:** Displays your IP and uses [IPWho.is]* / Nominatim / [Open-Meteo]* fallbacks to resolve a city name when reverse geocoding is unavailable.
-- **Model Comparison:** Side-by-side comparison of regional GEM vs ECMWF/GFS model outputs; GEM regional data is blended with GEM global for later days when needed.
-- **Uncertainty Indicators:** Visual warnings (⚠️ ⚡) highlight days when models disagree significantly on temperature (>5°C) or rain probability (>30%), teaching users when forecasts are less reliable.
-- **Probability Education:** Hover tooltips explain what "60% rain" actually means in practical frequency terms (e.g., "out of 10 similar forecasts, rain occurs 6 times").
-- **20 Educational Lessons:** Cycle through expert explanations of risk vs probability, model uncertainty, climate vs weather, ensemble forecasting, and more.
-- **Warming Stripes:** Optional historical warming-stripes generation using multi-decade historical data (note: archive requests can be rate-limited).
-- **Cache Inspector:** A modal UI to inspect localStorage keys (e.g. `user_loc_v6`, `history_v6_pending`, `scoreboard_v6`).
-- **Shareable URLs:** Generate and copy a URL containing `lat`, `lon`, `city`, and `lang` so others can reproduce the same view.
-
----
-
-## Weather Models Included
-
-- Global Environmental Multiscale Model (GEM)*
-- Regional Deterministic Prediction System (RDPS)*
-- European Centre for Medium-Range Weather Forecasts (ECMWF)*
-- Global Forecast System (GFS)*
-- CONUS Swiss HD 4x4
-- North American Ensemble Forecast System (NAEFS)*
-- High Resolution Deterministic Prediction System (HRDPS)*
-- ICON (Icosahedral Nonhydrostatic)*
-- UKMO (United Kingdom Met Office)*
-- MeteoGroup (BBC Weather)*
-
-
----
-
-## Modules
-The app is split into focused modules under `modules/`:
-- `storage.js` — LocalStorage helpers and URL param helpers
-- `verification.js` — normalized v2 forecast records, Brier/MAE scoring helpers, timezone and missing-data rules
-- `alerts.js` — official Environment Canada alert feed parsing and visible states
-- `calculations.js` — Formatting and scoring utilities
-- `api.js` — Forecast, historical fetches, geocoding & blending logic
-- `ui.js` — DOM rendering, handlers (cache inspector, share, language)
-- `geo.js` — Geolocation helper and model selection
-- `i18n.js` — Translations and language management
-- `education.js` — Small lesson system and educational copy
-- `app.js` — App orchestration and initialization
-- `rss.js` — Fetches and displays climate news from various RSS feeds
-- `carbon.js` — Displays the Carbon Budget countdown
-- `stripes.js` — Warming stripes visualization
-
-## Random Blocks
-The application displays one of the following blocks at random on each load. You can force a specific block using the `?blocks=` URL parameter:
-- `education` - Educational lessons about weather and risk
-- `stripes` - Warming stripes visualization (rate-limited)
-- `carbon` - Carbon Budget countdown (Static Target: July 2029)
-- `carbon-live` - Carbon Budget countdown (Dynamic: Based on 130Gt budget from Jan 2025)
-- `warming` - Global Warming since 1880 (Live counter)
-- `emissions` - Global CO2 Emissions (Live counter). The displayed "Since" date is driven by `modules/climate_data.js` (the `REFERENCE_DATE` constant) and will update automatically if changed.
-- `rss` - Climate news feed
-- `cat` - Climate Action Tracker (Country-specific ratings)
-
-Example: `http://localhost:8000/?blocks=carbon-live`
-
----
-
-## Educational Goals
-- **Risk Literacy:** Show probabilistic forecasts in context with plain-language explanations and frequency interpretations.
-- **Model Uncertainty:** Surface disagreements between scientific models with visual indicators (⚠️⚡) and explanatory tooltips—teaching users that large disagreement = high forecast uncertainty.
-- **Probability Understanding:** Tooltips explain what "60% rain" means in practical terms: "out of 10 similar forecasts, rain occurs 6 times."
-- **Climate vs Weather:** Compare today to the long-run baseline (warming stripes) while teaching the difference between weather models (10-day horizon) and climate models (decades).
-- **Ensemble Thinking:** 20 educational lessons explain why multiple models matter, how consensus builds confidence, and why forecast accuracy degrades over time.
-- **Verification:** Encourage users to keep score and calibrate model trust over time through the scoreboard feature.
-
----
-
-## How To Run (recommended)
-Serving the app over HTTP avoids common CORS problems with reverse-geocoding services when opening `file://` directly.
-
-Start a lightweight server (Python 3):
+Serve the repository root over HTTP (not `file://`) so relative URLs and
+fetches behave as they do on GitHub Pages:
 
 ```bash
-# from the project root
-python3 -m http.server 8000
-# then open http://localhost:8000 in your browser
+python3 -m http.server 4173
+# open http://127.0.0.1:4173/ or http://127.0.0.1:4173/risky-weather/ in a preview that mirrors that path
 ```
 
-Notes:
-- If you open the file locally via `file://`, some third-party reverse-geocoding endpoints may reject the request (CORS). Use the local server above to avoid that.
-- The app will request geolocation only when needed; if blocked it falls back to IP-based location.
-- For GitHub Pages, serve the static files from the repository root and keep asset URLs relative so they work under the repo subpath.
+There is no build step, server application, account or API key.
 
-## QA checks (accessibility + security)
-- Install tooling once: `npm install` (Node 18+).
-- Serve docs locally (for example): `npx serve docs -l 4173` or `python3 -m http.server 4173 --directory docs`.
-- Accessibility scan: `BASE_URL=http://127.0.0.1:4173 A11Y_PAGES=index.html node scripts/ci-a11y.js` (use `A11Y_EXCLUDE` for comma-separated selectors to skip demo sections).
-- Security scan: `node scripts/ci-security.js` (set `DOCS_DIR` if your HTML lives elsewhere).
-- CI ready: `npm run ci:qa` runs security then accessibility; start the docs server first in CI (see example in issue/PR template or workflow).
+## What it shows
 
-## Scientific verification and tests
+- Current conditions and a seven-day, two-model forecast comparison using
+  GEM Regional, ECMWF IFS and GFS as selected by location. GEM Global (same
+  model at coarser resolution) is a labelled fallback for missing GEM Regional
+  fields.
+- Model spread in °C and percentage points, labelled as spread rather than a
+  confidence or probability.
+- Maximum hourly precipitation probability from Open-Meteo, explained as the
+  probability of more than 0.1 mm in the preceding hour, not as a whole-day
+  chance. It is displayed but not scored.
+- One optional climate-context block per visit: education lesson, warming
+  stripes, carbon-budget illustration, cumulative emissions illustration,
+  warming illustration, climate news, or Climate Action Tracker. Optional
+  blocks fail without blocking the forecast.
+- Environment Canada alert states with an official link, or a clear
+  unavailable/unsupported state.
+- A verification panel with per-metric, per-lead-time mean absolute errors on
+  common valid days. It does not declare an overall winner. Forecast history
+  and verification stay in this browser.
 
-- [VERIFICATION_METHODOLOGY.md](./VERIFICATION_METHODOLOGY.md) records the Phase 0 defects, the normalized v7 forecast record, the Brier/MAE scoring contract, timezone and missing-data rules, storage migration, and the remaining limits.
-- [docs/CLIMATE_ESTIMATES.md](./docs/CLIMATE_ESTIMATES.md) records the climate estimate provenance, rounding, assumptions and the fact that the retained numbers are unverified legacy illustrations.
-- `npm test` runs the Node unit and mocked verification-flow tests (no network).
-- `npm run test:browser` runs the Playwright checks against a local HTTP server under a `/risky-weather/` subpath, with all weather services mocked. It uses the installed Google Chrome channel.
-- `npm run test:all` runs both groups.
+## Location, privacy and storage
 
-Forecast verification compares normalized v2 snapshots with Open-Meteo historical reanalysis after the valid day has ended in the location timezone. Temperature errors are in °C and precipitation-amount errors are in mm, on common valid days and by lead time. Probabilities shown in the UI are **maximum hourly precipitation probabilities**, not whole-day chances, and are not scored. There is no combined overall winner. Legacy v6 records are kept but marked unverified; old win totals are not carried forward.
+Location precedence is: validated shared-link coordinates, remembered
+selection, an explicit user action, then a clearly labelled Ottawa example.
+No page load asks for device location or calls an IP lookup. The two explicit
+actions ("Use my device location", "Approximate from my IP address") are
+separate and labelled. Manual city search works without either.
 
----
+Share links use two-decimal coordinates (about 1 km), the city label and
+available region/country/timezone metadata. Selected location, forecast
+snapshots and verification results stay in local storage. The app retains at
+most 31 collection dates per location and 180 days relative to that
+location's newest saved date. Forgetting a location, clearing forecast
+history and resetting saved data are distinct controls; reset keeps theme and
+language preferences.
 
-## Important Behaviors & Troubleshooting
-- **URL Params Win:** If the page URL includes `lat`, `lon`, or `city` parameters, the app will use those values (this allows reproducible shared views).
-- **IP Display:** The app always fetches and displays your public IP (via `ipwho.is`) for transparency.
-- **Rate Limits:** The Open-Meteo archive endpoint may return HTTP 429 forIPWho.is)* for transparency.
-- **Rate Limits:** The Open-Meteo* archive endpoint may return HTTP 429 for heavy historical requests. The UI detects this and shows a friendly, translated message rather than throwing an error.
-- **Reverse Geocoding & CORS:** When served from `file://` or when reverse geocoding is blocked, the app falls back from Open-Meteo* geocoding → IPWho.is* → Nominatim → coordinate label.
-- **Language:** Toggle language using the header button. Language choice is persisted and included in shared URLs.
+Read [docs/PRIVACY_AND_DATA.md](./docs/PRIVACY_AND_DATA.md) for recipients,
+storage keys, retention and controls, and
+[docs/PROVIDER_CONTRACT.md](./docs/PROVIDER_CONTRACT.md) for endpoints,
+failure modes and request budgets.
 
----
+## Scientific limits
 
-## Development Notes
-- Use the modular files in `modules/` to add features or fix bugs. Follow the naming and responsibility patterns above.
-- Key localStorage keys to know: `user_loc_v6`, `history_v7`, `verifications_v7`, `migration_v7`. Pre-v7 `history_v6` and `scoreboard_v6` are retained only as legacy/unverified data and are not used for scoring.
+The verification contract is in
+[VERIFICATION_METHODOLOGY.md](./VERIFICATION_METHODOLOGY.md). In short:
 
----
+- Forecast verification compares daily maximum/minimum temperature and
+  precipitation amount with Open-Meteo historical reanalysis, not direct
+  station observations. Missing or late data stays pending and is never zero.
+- A probability is Brier-scored only for an exactly matching event. The live
+  `precipitation_probability_max` field is not such a probability, so it is
+  not scored.
+- Legacy v6 records are retained but marked unverified; old win totals are
+  not carried forward.
+- The retained carbon and warming constants are unverified illustrative
+  legacy inputs, documented in
+  [docs/CLIMATE_ESTIMATES.md](./docs/CLIMATE_ESTIMATES.md).
+
+Risky Weather is not fully WCAG 2.2 AA compliant. See
+[ACCESSIBILITY.md](./ACCESSIBILITY.md) for the statement and known gaps.
+
+## Tests and checks
+
+Requires Node 22 or later. Install with `npm ci`.
+
+```bash
+npm test              # Node unit and mocked verification-flow tests
+npm run test:e2e      # Playwright browser tests (mocked providers, root and subpath)
+npm run test:all      # every test file
+npm run ci:security   # supplemental static scan of the actual app root
+```
+
+Browser tests use Google Chrome when present and otherwise Playwright
+Chromium (`npx playwright install chromium`). They start their own local HTTP
+server and mock all remote services; they are deterministic and need no live
+weather API. See [docs/ACCESSIBILITY_AND_TESTING.md](./docs/ACCESSIBILITY_AND_TESTING.md)
+for what automation covers and what still needs manual assistive-technology
+and keyboard checks.
+
+## Project layout
+
+- `index.html`, `style.css`: static entrypoint and styles.
+- `modules/`: browser-global modules for storage, location validation,
+  forecast verification, API calls, UI, alerts, scenarios and optional
+  climate blocks. `VERIFICATION_METHODOLOGY.md` and `ARCHITECTURE.md` describe
+  the verification/record contract and module map.
+- `tests/`: Node built-in tests and Playwright browser tests.
+- `docs/`: current contracts plus marked historical notes. See
+  [docs/DOCUMENT_STATUS.md](./docs/DOCUMENT_STATUS.md) for which is which.
+- `service-worker.js`, `site.webmanifest`, `icons/`: subpath-relative PWA
+  pieces. The service worker is network-first and deletes only Risky Weather
+  caches.
+
+## GitHub Pages
+
+The app is served from the repository root at
+`https://mgifford.github.io/risky-weather/`. Keep URLs relative so the same
+files work at a domain root and under that subpath. A local preview must use
+HTTP; see the commands above.
 
 ## Contributing
-Open a PR or file an issue with a clear reproduction case. If you are testing geocoding behavior, run the app from `http://localhost:8000` to avoid file:// CORS problems.
 
----
+Open an issue or pull request with a clear reproduction and test result. Read
+[AGENTS.md](./AGENTS.md) for the project rules. The change and rationale
+should be in the PR description, including any UI, accessibility or scientific
+limitations introduced.
 
-## References
+No licence has been chosen yet; see
+[docs/LICENSE_DECISION.md](./docs/LICENSE_DECISION.md). The old long-form
+README is preserved as [docs/HISTORICAL_README.md](./docs/HISTORICAL_README.md).
 
-* [Open-Meteo API](https://open-meteo.com/en/docs) — Weather forecast data and geocoding
-* [IPWho.is](https://ipwho.is/) — IP geolocation service
-* [Environment Canada Models](https://weather.gc.ca/mainmenu/modelling_menu_e.html) — GEM model data
-* [RDPS Dataset](https://open.canada.ca/data/en/dataset/a9f2828c-0d78-5eb6-a4c7-1fc1219f1e3d) — Regional deterministic prediction system
-* [ECMWF](https://www.ecmwf.int/en/forecasts) — European weather forecasts
-* [NOAA Global Forecast System](https://www.ncei.noaa.gov/products/weather-climate-models/global-forecast) — US model data
-* [NAEFS](https://en.wikipedia.org/wiki/North_American_Ensemble_Forecast_System) — Ensemble forecasting
-* [HRDPS Dataset](https://open.canada.ca/data/en/dataset/5b401fa0-6c29-57f0-b3d5-749f301d829d) — High resolution Canadian predictions
-* [ICON Weather Model](https://www.dwd.de/EN/research/weatherforecasting/num_modelling/01_num_weather_prediction_modells/icon_description.html) — German meteorological institute
-* [Nominatim](https://nominatim.org/) — Reverse geocoding fallback
-* [MeteoGroup](https://en.wikipedia.org/wiki/MeteoGroup) — BBC Weather provider
+## AI disclosure
 
----
-## AI Disclosure
-
-Yes. AI was used in creating this tool. There be dragons! 
+AI has been used to create and repair this project. The exact model and scope
+are recorded in pull requests. Data and API behaviour are attributed to their
+providers in the provider contract.

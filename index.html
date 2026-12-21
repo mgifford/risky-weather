@@ -91,6 +91,12 @@
                 
                 <div class="location-badge" id="location-display" style="font-size: 0.85rem; padding: 6px 10px; border-radius: 4px; background: color-mix(in srgb, var(--card) 50%, transparent); border: 1px solid var(--border-color, #e0e0e0); text-align: right; flex: 0 1 auto; word-break: break-word;">—</div>
             </div>
+            <p id="location-source" style="font-size: 0.8rem; color: var(--subtext); margin: 6px 0 0 0;"></p>
+            <div id="location-actions" style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">
+                <button id="use-device-location-btn" class="secondary-btn" type="button">Use my device location</button>
+                <button id="use-approx-location-btn" class="secondary-btn" type="button">Approximate from my IP address</button>
+            </div>
+            <p id="location-notice" role="status" aria-live="polite" hidden style="font-size: 0.85rem; color: var(--subtext); margin: 8px 0 0 0;"></p>
         </div>
         
         <div class="debug-info">
@@ -193,7 +199,7 @@
                 </div>
             </div>
 
-            <a id="link-primary" href="#" target="_blank" class="official-link hidden">View Official Environment Canada Report &rarr;</a>
+            <a id="link-primary" href="#" target="_blank" rel="noopener noreferrer" class="official-link hidden">View Official Environment Canada Report &rarr;</a>
             <p style="font-size: 0.8rem; color: var(--subtext); margin-top: 15px;">
                 Educational model comparison only — not an official forecast, warning service or safety guide. For official forecasts and warnings, use your national or local meteorological authority. Risky Weather is not fully WCAG 2.2 AA compliant. <a href="VERIFICATION_METHODOLOGY.md">How verification works</a>.
             </p>
@@ -300,9 +306,10 @@
         <div id="random-sections"></div>
 
         <div style="text-align: center; margin: 20px 0;">
-            <button id="reset-btn" class="secondary-btn" data-i18n="ui.resetLocation">Reset Location & History</button>
-            <button id="refresh-location-btn" class="secondary-btn" data-i18n="ui.refreshLocation" style="margin-left: 10px;">🔄 Refresh Location</button>
-            <button id="view-cache-btn" class="secondary-btn" data-i18n="ui.viewCache" style="margin-left: 10px;">📋 View Cache</button>
+            <button id="forget-location-btn" class="secondary-btn" type="button" style="margin: 4px;">Forget saved location</button>
+            <button id="clear-history-btn" class="secondary-btn" type="button" style="margin: 4px;">Clear forecast history</button>
+            <button id="reset-btn" class="secondary-btn" data-i18n="ui.resetLocation" type="button" style="margin: 4px;">Reset saved data</button>
+            <button id="view-cache-btn" class="secondary-btn" data-i18n="ui.viewCache" style="margin: 4px;">View Cache</button>
             <div style="position: relative; display: inline-block; margin-left: 10px;">
                 <button id="share-btn" class="secondary-btn" data-i18n="ui.shareLocation" aria-haspopup="menu" aria-expanded="false">🔗 Share</button>
                 <div id="share-menu" role="menu" style="display: none; position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); background: var(--card); border: 1px solid var(--border-color, #e0e0e0); border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.15); min-width: 200px; margin-bottom: 8px; z-index: 1000; overflow: hidden;">
@@ -320,6 +327,13 @@
                 <a href="https://open-meteo.com/" target="_blank" rel="noopener" style="color: inherit; text-decoration: underline;">Open-Meteo API</a> • 
                 <a href="https://ipwho.is/" target="_blank" rel="noopener" style="color: inherit; text-decoration: underline;">IPWho.is</a>
             </p>
+            <details id="privacy-and-location" style="text-align:left; max-width:70ch; margin:12px auto; font-size:0.85rem; color:var(--subtext);">
+                <summary style="cursor:pointer; font-weight:600;">Privacy, location and stored data</summary>
+                <p>Risky Weather runs in your browser. There are no accounts, analytics or advertising. Requests send the selected coordinates to <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> for forecast, geocoding and historical data. Environment Canada receives coordinates in the alert-feed path. Only if you choose those optional blocks do climate news RSS feeds and Climate Action Tracker send requests through public CORS proxies.</p>
+                <p>Nothing asks for your device location or your IP address until you press the matching button. &ldquo;Use my device location&rdquo; asks your browser for a precise position. &ldquo;Approximate from my IP address&rdquo; sends a request to ipwho.is; VPN and network routing can make the result wrong. Manual city search needs neither. Selected coordinates and forecast history are kept only in this browser&rsquo;s local storage; share links round coordinates to two decimals (about 1 km). No IP address is stored or written to the URL.</p>
+                <p>Storage retains at most 31 collection dates per location and no more than 180 days relative to that location&rsquo;s newest saved date. Use the buttons below to remember, forget, clear or reset data. &ldquo;Reset saved data&rdquo; removes app data but keeps your theme and language preference.</p>
+            </details>
+
             <p style="font-size: 0.85rem; color: var(--subtext); margin: 8px 0 0 0;">
                 <a href="https://github.com/mgifford/risky-weather" target="_blank" rel="noopener" style="color: inherit; text-decoration: underline;">
                     <svg style="width: 16px; height: 16px; vertical-align: middle; margin-right: 4px;" viewBox="0 0 16 16" fill="currentColor">
@@ -335,7 +349,7 @@
   <h3 class="post__likesTitle">
     🦋 <span data-bsky-likes-count></span> likes on Bluesky
   </h3>
-  <a class="post__likesCta" href="https://bsky.app/profile/ox.ca/post/3m7scihdvzc2l" target="_blank">
+  <a class="post__likesCta" href="https://bsky.app/profile/ox.ca/post/3m7scihdvzc2l" target="_blank" rel="noopener noreferrer">
 	  Like this post on Bluesky to see your face on this page
   </a>
   <ul data-bsky-likes class="post__likesList"></ul>
@@ -368,6 +382,7 @@
     <!-- Module Scripts (load in dependency order) -->
     <script src="modules/i18n.js"></script>
     <script src="modules/verification.js"></script>
+    <script src="modules/location.js"></script>
     <script src="modules/storage.js"></script>
     <script src="modules/calculations.js"></script>
     <script src="modules/api.js"></script>

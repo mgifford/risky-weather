@@ -1,5 +1,13 @@
 # Modular Refactoring - Complete Summary
 
+> **Status: historical document (reviewed 2026-12-21).** Some details in this file describe
+> an earlier architecture or API plan. The current contracts are
+> [VERIFICATION_METHODOLOGY.md](VERIFICATION_METHODOLOGY.md),
+> [docs/PROVIDER_CONTRACT.md](docs/PROVIDER_CONTRACT.md),
+> [docs/PRIVACY_AND_DATA.md](docs/PRIVACY_AND_DATA.md) and [README.md](README.md).
+> See [docs/DOCUMENT_STATUS.md](docs/DOCUMENT_STATUS.md).
+
+
 ## ✅ Refactoring Complete
 
 Your Weather Risk application has been successfully transformed from a monolithic single-file structure to a clean, modular architecture.

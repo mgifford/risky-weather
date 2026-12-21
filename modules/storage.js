@@ -24,10 +24,63 @@ const Storage = (() => {
         LEGACY_LAST_SCORED: 'last_scored_date_v6'
     };
     const MAX_HISTORY_DAYS = 31; // per location
+    const MAX_HISTORY_AGE_DAYS = 180; // relative to the newest saved date for that location
+    const memoryStore = new Map();
+    let memoryOnly = false;
+    let storageIssue = null;
+
+    function backingStore() {
+        try {
+            return (typeof localStorage !== 'undefined') ? localStorage : null;
+        } catch (error) {
+            memoryOnly = true;
+            storageIssue = error.message || 'localStorage is unavailable';
+            return null;
+        }
+    }
+
+    function readRaw(key) {
+        if (memoryStore.has(key)) return memoryStore.get(key);
+        const store = backingStore();
+        if (!store) return null;
+        try {
+            return store.getItem(key);
+        } catch (error) {
+            memoryOnly = true;
+            storageIssue = error.message || 'localStorage could not be read';
+            return null;
+        }
+    }
+
+    function writeRaw(key, value) {
+        memoryStore.set(key, value);
+        const store = backingStore();
+        if (!store) return false;
+        try {
+            store.setItem(key, value);
+            return true;
+        } catch (error) {
+            memoryOnly = true;
+            storageIssue = error.message || 'localStorage could not be written';
+            return false;
+        }
+    }
+
+    function removeRaw(key) {
+        memoryStore.delete(key);
+        const store = backingStore();
+        if (!store) return;
+        try {
+            store.removeItem(key);
+        } catch (error) {
+            memoryOnly = true;
+            storageIssue = error.message || 'localStorage could not be updated';
+        }
+    }
 
     function readJSON(key, fallback) {
         try {
-            const raw = localStorage.getItem(key);
+            const raw = readRaw(key);
             if (!raw) return fallback;
             const parsed = JSON.parse(raw);
             return parsed === null || parsed === undefined ? fallback : parsed;
@@ -39,10 +92,10 @@ const Storage = (() => {
 
     function writeJSON(key, value) {
         try {
-            localStorage.setItem(key, JSON.stringify(value));
-            return true;
+            return writeRaw(key, JSON.stringify(value));
         } catch (error) {
             console.warn(`Storage: could not save ${key}.`, error.message);
+            storageIssue = error.message || 'Storage write failed';
             return false;
         }
     }
@@ -78,7 +131,7 @@ const Storage = (() => {
         writeJSON(KEYS.MIGRATION, {
             migratedAt: new Date().toISOString(),
             legacyRecords: Array.isArray(legacy) ? legacy.length : 0,
-            legacyScoreboardRetained: localStorage.getItem(KEYS.LEGACY_SCOREBOARD) !== null,
+            legacyScoreboardRetained: readRaw(KEYS.LEGACY_SCOREBOARD) !== null,
             note: 'Legacy records are retained but flagged unverified. Legacy wins were not carried into v7.'
         });
     }
@@ -87,9 +140,20 @@ const Storage = (() => {
         KEYS,
         migrateLegacyHistory,
 
-        // Location Storage
-        saveLocation(lat, lon, city, country = null) {
-            writeJSON(KEYS.LOCATION, { lat, lon, city, country });
+        // Location Storage. Accepts either an already-normalised selection
+        // object or the older (lat, lon, city, country) signature.
+        saveLocation(latOrSelection, lon, city, country = null) {
+            let value = (latOrSelection && typeof latOrSelection === 'object')
+                ? latOrSelection
+                : { lat: latOrSelection, lon, city, country };
+            if (typeof Location !== 'undefined' && Location.normalize) {
+                const normalized = Location.normalize({
+                    ...value,
+                    source: value.source || 'manual'
+                });
+                if (normalized) value = normalized;
+            }
+            writeJSON(KEYS.LOCATION, value);
         },
 
         getLocation() {
@@ -97,11 +161,31 @@ const Storage = (() => {
         },
 
         clearLocation() {
-            localStorage.removeItem(KEYS.LOCATION);
+            removeRaw(KEYS.LOCATION);
         },
 
         removeLocation() {
             this.clearLocation();
+        },
+
+        /** True when localStorage is usable; false means a session-only memory fallback. */
+        isPersistent() {
+            return !memoryOnly && !!backingStore();
+        },
+
+        getStorageStatus() {
+            return {
+                persistent: this.isPersistent(),
+                issue: storageIssue,
+                fallbackKeys: memoryOnly ? memoryStore.size : 0
+            };
+        },
+
+        /** Remove forecast history and verification data only. Preferences and location survive. */
+        clearHistoryData() {
+            [KEYS.HISTORY, KEYS.VERIFICATIONS, KEYS.MIGRATION,
+                KEYS.LEGACY_HISTORY, KEYS.LEGACY_SCOREBOARD, KEYS.LEGACY_LAST_SCORED]
+                .forEach(removeRaw);
         },
 
         /**
@@ -165,8 +249,13 @@ const Storage = (() => {
                     String(b.savedDate).localeCompare(String(a.savedDate)) ||
                     String(b.collectedAt || '').localeCompare(String(a.collectedAt || ''))
                 );
+                const newestMs = Date.parse(String(sorted[0]?.savedDate || '') + 'T00:00:00Z');
                 const dates = [];
                 for (const item of sorted) {
+                    const itemMs = Date.parse(String(item.savedDate || '') + 'T00:00:00Z');
+                    const tooOld = Number.isFinite(newestMs) && Number.isFinite(itemMs) &&
+                        (newestMs - itemMs) > MAX_HISTORY_AGE_DAYS * 86400000;
+                    if (tooOld) continue;
                     if (!dates.includes(item.savedDate)) {
                         if (dates.length >= MAX_HISTORY_DAYS) continue;
                         dates.push(item.savedDate);
@@ -246,74 +335,81 @@ const Storage = (() => {
         },
 
         // URL Parameter Management
-        getShareUrl(lat, lon, city, lang = null) {
+        getShareUrl(latOrSelection, lon, city, lang = null) {
             const currentLang = lang || I18n.getCurrentLanguage();
-            const baseUrl = window.location.origin + window.location.pathname;
-            const params = new URLSearchParams();
-
-            if (lat && lon && city) {
-                params.set('lat', lat.toFixed(2));
-                params.set('lon', lon.toFixed(2));
-                params.set('city', city);
-            }
-
-            if (currentLang) params.set('lang', currentLang);
-
-            return `${baseUrl}?${params.toString()}`;
+            const selection = (latOrSelection && typeof latOrSelection === 'object')
+                ? latOrSelection
+                : { lat: latOrSelection, lon, city };
+            const params = (typeof Location !== 'undefined' && Location.toShareQuery)
+                ? Location.toShareQuery(selection, currentLang)
+                : new URLSearchParams();
+            const query = params.toString();
+            return `${window.location.origin}${window.location.pathname}${query ? `?${query}` : ''}`;
         },
 
+        /** Parsed using the validated Location contract; old fields kept for callers. */
         getUrlParams() {
-            const params = new URLSearchParams(window.location.search);
-            const result = {};
-
-            const lat = params.get('lat');
-            const lon = params.get('lon');
-            const city = params.get('city');
-            const lang = params.get('lang');
-
-            if (city) {
-                result.location = {
-                    city: city,
-                    lat: lat ? parseFloat(lat) : null,
-                    lon: lon ? parseFloat(lon) : null
-                };
-            } else if (lat && lon) {
-                result.location = {
-                    lat: parseFloat(lat),
-                    lon: parseFloat(lon),
-                    city: 'Location'
-                };
-            }
-
-            if (lang) result.language = lang;
-
+            if (typeof Location === 'undefined') return {};
+            const parsed = Location.parseShareParams(window.location.search);
+            const result = { notices: parsed.notices };
+            if (parsed.selection) result.location = parsed.selection;
+            else if (parsed.cityOnly) result.location = { city: parsed.cityOnly, lat: null, lon: null };
+            if (parsed.language) result.language = parsed.language;
             return result;
         },
 
-        updateUrl(lat, lon, city, lang = null) {
+        /**
+         * Write the selected location to the URL. Accepts either an object
+         * selection (new) or the old positional form. When no selection is
+         * supplied only the language is updated, leaving location params alone.
+         */
+        updateUrl(selectionOrLat, lonOrLang, cityArg, langArg) {
+            let selection;
+            let lang;
+            if (selectionOrLat && typeof selectionOrLat === 'object') {
+                selection = selectionOrLat;
+                lang = lonOrLang || null;
+            } else if (selectionOrLat !== null && selectionOrLat !== undefined && lonOrLang !== undefined) {
+                selection = { lat: selectionOrLat, lon: lonOrLang, city: cityArg };
+                lang = langArg || null;
+            } else {
+                lang = langArg || null;
+            }
             const currentLang = lang || I18n.getCurrentLanguage();
             const params = new URLSearchParams(window.location.search);
 
-            if (city) {
-                params.set('city', city);
-                params.delete('lat');
-                params.delete('lon');
-            } else if (lat && lon) {
-                params.set('lat', Number(lat).toFixed(2));
-                params.set('lon', Number(lon).toFixed(2));
-                params.delete('city');
+            if (selection) {
+                ['lat', 'lon', 'city', 'place', 'region', 'country', 'cc', 'tz']
+                    .forEach(name => params.delete(name));
+                if (typeof Location !== 'undefined' && Location.toShareQuery) {
+                    for (const [name, value] of Location.toShareQuery(selection, null)) params.set(name, value);
+                }
             }
-
             if (currentLang) params.set('lang', currentLang);
 
             const query = params.toString();
             const newUrl = `${window.location.origin}${window.location.pathname}${query ? `?${query}` : ''}`;
-            window.history.replaceState({ lat, lon, city, lang: currentLang }, '', newUrl);
+            window.history.replaceState({ lang: currentLang }, '', newUrl);
+        },
+
+        clearLocationParamsFromUrl() {
+            const params = new URLSearchParams(window.location.search);
+            ['lat', 'lon', 'city', 'place', 'region', 'country', 'cc', 'tz']
+                .forEach(name => params.delete(name));
+            const query = params.toString();
+            window.history.replaceState({}, '', `${window.location.origin}${window.location.pathname}${query ? `?${query}` : ''}`);
         },
 
         // Clear everything this app stores, including pre-v7 data.
         clearAll() {
-            Object.values(KEYS).forEach(key => localStorage.removeItem(key));
+            const keys = new Set(Object.values(KEYS));
+            try {
+                for (let index = 0; index < localStorage.length; index++) {
+                    const key = localStorage.key(index);
+                    if (key && key.startsWith('riskyWeather:')) keys.add(key);
+                }
+            } catch (error) { /* storage access already guarded elsewhere */ }
+            keys.forEach(key => removeRaw(key));
         }
     };
 })();

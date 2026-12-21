@@ -1,6 +1,9 @@
-const CACHE_NAME = 'risky-weather-v3';
-// Relative to the service worker's own location, so this works under
-// https://<user>.github.io/<repo>/ as well as at a domain root.
+const CACHE_PREFIX = 'risky-weather-';
+const CACHE_NAME = CACHE_PREFIX + 'v4';
+
+// Relative to this worker's own URL so the same list works at /repo/ and at
+// the domain root. This is the current entrypoint, styles, data files and
+// every module the app imports (including optional blocks shown on demand).
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -8,28 +11,57 @@ const CORE_ASSETS = [
   './favicon.ico',
   './site.webmanifest',
   './icons/icon-192.png',
-  './icons/icon-512.png'
+  './icons/icon-512.png',
+  './icons/icon.svg',
+  './education-lessons.yml',
+  './daily-events.yml',
+  './modules/i18n.js',
+  './modules/verification.js',
+  './modules/location.js',
+  './modules/storage.js',
+  './modules/calculations.js',
+  './modules/api.js',
+  './modules/battles.js',
+  './modules/ui.js',
+  './modules/geo.js',
+  './modules/history.js',
+  './modules/climate_data.js',
+  './modules/scenario.js',
+  './modules/alerts.js',
+  './modules/actions.js',
+  './modules/connection.js',
+  './modules/app.js',
+  './modules/education.js',
+  './modules/stripes.js',
+  './modules/stripes.css',
+  './modules/carbon.js',
+  './modules/carbon_live.js',
+  './modules/warming.js',
+  './modules/emissions.js',
+  './modules/rss.js',
+  './modules/cat.js'
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
-    try {
-      const cache = await caches.open(CACHE_NAME);
-      await cache.addAll(CORE_ASSETS);
-    } catch (e) {
-      // Do not block installation if an optional asset is unavailable.
-      console.warn('SW install: cache.addAll failed', e);
-    }
+    const cache = await caches.open(CACHE_NAME);
+    // Cache individually so one optional asset cannot prevent the worker from
+    // installing. Failures are logged but do not block online use.
+    await Promise.all(CORE_ASSETS.map(async (url) => {
+      try { await cache.add(url); }
+      catch (error) { console.warn('SW install: could not cache', url, error); }
+    }));
   })());
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) => Promise.all(
-      keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k))
-    ))
-  );
+  event.waitUntil(caches.keys().then(keys => Promise.all(
+    // Cache storage is shared by every project on github.io. Only delete
+    // caches owned by this app.
+    keys.filter(key => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+      .map(key => caches.delete(key))
+  )));
   self.clients.claim();
 });
 
@@ -38,13 +70,13 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   let url;
-  try { url = new URL(request.url); } catch (e) { return; }
-  // Leave third-party weather, alert and news APIs alone.
+  try { url = new URL(request.url); } catch (error) { return; }
+  // Weather, alert, RSS and proxy APIs are third-party; never intercept them.
   if (url.origin !== self.location.origin) return;
 
-  // Network-first: users get refreshed static files when online, with a
-  // cached fallback when offline. This avoids serving stale scoring code
-  // after a deployment just because a cache entry exists.
+  // Network-first: fresh static files when online, cached copies when offline.
+  // Navigation may fall back to the cached index. Scripts, JSON and YAML may
+  // not: returning HTML for a failed script or data request would be wrong.
   event.respondWith((async () => {
     try {
       const response = await fetch(request);
@@ -52,7 +84,7 @@ self.addEventListener('fetch', (event) => {
         try {
           const cache = await caches.open(CACHE_NAME);
           await cache.put(request, response.clone());
-        } catch (e) { /* caching is best effort */ }
+        } catch (error) { /* caching is best effort */ }
       }
       return response;
     } catch (error) {

@@ -14,17 +14,31 @@ const API = (() => {
         GEOCODING_TIMEOUT: 5000
     };
 
+    function linkAbort(externalSignal, controller) {
+        if (!externalSignal) return () => {};
+        if (externalSignal.aborted) {
+            controller.abort();
+            return () => {};
+        }
+        const onAbort = () => controller.abort();
+        externalSignal.addEventListener('abort', onAbort, { once: true });
+        return () => externalSignal.removeEventListener('abort', onAbort);
+    }
+
     // Simple in-memory cache for expensive API responses
     const RESPONSE_CACHE = {
         historicalYears: {},
-        TTL: 24 * 60 * 60 * 1000 // 24 hours
+        historicalNormals: {},
+        TTL: 24 * 60 * 60 * 1000, // 24 hours
+        NORMALS_TTL: 6 * 60 * 60 * 1000 // 6 hours; bounded below
     };
+    const MAX_NORMALS_CACHE_ENTRIES = 24;
 
     /**
      * Fetch forecast data for two models
      * For Canada: also fetches GEM Global to fill in days 3-6
      */
-    async function fetchForecast(lat, lon, modelA, modelB, isCanada = false) {
+    async function fetchForecast(lat, lon, modelA, modelB, isCanada = false, externalSignal = null) {
         const params = new URLSearchParams({
             latitude: lat,
             longitude: lon,
@@ -38,6 +52,7 @@ const API = (() => {
 
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), CONFIG.FORECAST_TIMEOUT);
+        const detachAbort = linkAbort(externalSignal, controller);
 
         try {
             const response = await fetch(`${BASE_FORECAST}?${params}`, { signal: controller.signal });
@@ -46,7 +61,7 @@ const API = (() => {
 
             // For Canada: if GEM Regional (modelA) has gaps, fetch GEM Global for days 3-6
             if (isCanada && modelA === 'gem_regional') {
-                data = await mergeWithGemGlobal(lat, lon, data, modelB);
+                data = await mergeWithGemGlobal(lat, lon, data, modelB, externalSignal);
             }
 
             return data;
@@ -54,6 +69,7 @@ const API = (() => {
             throw new Error(`Forecast fetch failed: ${error.message}`);
         } finally {
             clearTimeout(timeoutId);
+            detachAbort();
         }
     }
 
@@ -61,7 +77,7 @@ const API = (() => {
      * Merge GEM Regional (days 0-2) with GEM Global (days 3-6)
      * Keeps the accurate short-term forecasts, extends with global model
      */
-    async function mergeWithGemGlobal(lat, lon, regionalData, modelB) {
+    async function mergeWithGemGlobal(lat, lon, regionalData, modelB, externalSignal = null) {
         // Try GEM Global first; if that fails, try modelB (e.g., ECMWF) as a longer-horizon fallback
         const tryFetch = async (models) => {
             const params = new URLSearchParams({
@@ -77,16 +93,18 @@ const API = (() => {
 
             const controller = new AbortController();
             const timeoutId = setTimeout(() => controller.abort(), CONFIG.FORECAST_TIMEOUT);
+            const detachAbort = linkAbort(externalSignal, controller);
 
             try {
                 const response = await fetch(`${BASE_FORECAST}?${params}`, { signal: controller.signal });
                 if (!response.ok) throw new Error(`Fetch failed: ${response.status}`);
                 const data = await response.json();
-                clearTimeout(timeoutId);
                 return data;
             } catch (err) {
-                clearTimeout(timeoutId);
                 throw err;
+            } finally {
+                clearTimeout(timeoutId);
+                detachAbort();
             }
         };
 
@@ -255,6 +273,11 @@ const API = (() => {
         const currentYear = today.getFullYear();
         const startYear = currentYear - yearsBack;
         const endDate = today.toISOString().split('T')[0];
+        const cacheKey = `${Number(lat).toFixed(2)},${Number(lon).toFixed(2)}|${monthDay}|${yearsBack}|${currentYear}`;
+        const cached = RESPONSE_CACHE.historicalNormals[cacheKey];
+        if (cached && (Date.now() - cached.timestamp) < RESPONSE_CACHE.NORMALS_TTL) {
+            return cached.data;
+        }
 
         // Fetch a date range covering the last N years, including current year to calculate recent averages
         const params = new URLSearchParams({
@@ -305,7 +328,7 @@ const API = (() => {
             const recent31 = computeRecentWindow(entries, today, 31);
             const monthStats = computeMonthlyStats(entries, targetMonth, prevMonth, currentYear);
 
-            return {
+            const result = {
                 today: todayBaseline,
                 rolling31: {
                     baseline: rollingBaseline,
@@ -314,6 +337,14 @@ const API = (() => {
                 },
                 month: monthStats
             };
+            RESPONSE_CACHE.historicalNormals[cacheKey] = { data: result, timestamp: Date.now() };
+            const keys = Object.keys(RESPONSE_CACHE.historicalNormals);
+            if (keys.length > MAX_NORMALS_CACHE_ENTRIES) {
+                keys.sort((a, b) => RESPONSE_CACHE.historicalNormals[a].timestamp - RESPONSE_CACHE.historicalNormals[b].timestamp)
+                    .slice(0, keys.length - MAX_NORMALS_CACHE_ENTRIES)
+                    .forEach(key => delete RESPONSE_CACHE.historicalNormals[key]);
+            }
+            return result;
         } catch (error) {
             console.error(`Historical normals fetch failed: ${error.message}`);
             return null;
@@ -552,7 +583,7 @@ const API = (() => {
      * Returns temperature, weather code, and other current conditions
      * Note: Open-Meteo returns single observation, not model-specific data
      */
-    async function fetchCurrentWeather(lat, lon) {
+    async function fetchCurrentWeather(lat, lon, externalSignal = null) {
         const params = new URLSearchParams({
             latitude: lat,
             longitude: lon,
@@ -562,6 +593,7 @@ const API = (() => {
 
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), CONFIG.FORECAST_TIMEOUT);
+        const detachAbort = linkAbort(externalSignal, controller);
 
         try {
             const response = await fetch(`${BASE_FORECAST}?${params}`, { signal: controller.signal });
@@ -569,10 +601,13 @@ const API = (() => {
             const data = await response.json();
             return data;
         } catch (error) {
-            console.warn(`Current weather fetch failed: ${error.message}`);
+            if (!externalSignal || !externalSignal.aborted) {
+                console.warn(`Current weather fetch failed: ${error.message}`);
+            }
             return null;
         } finally {
             clearTimeout(timeoutId);
+            detachAbort();
         }
     }
 
