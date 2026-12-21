@@ -11,6 +11,7 @@ npm test                          # unit + mocked verification-flow tests
 npm run test:e2e                  # Playwright tests, mocked remote services
 npm run test:all                  # all Node test files
 npm run ci:security               # static scan of the app root (supplemental only)
+npm run ci:docs                   # html-validate, markdownlint, CSpell, relative links
 ```
 
 The browser tests start a local HTTP server and load the app under a
@@ -18,7 +19,11 @@ GitHub-Pages-style `/risky-weather/` subpath. They cover: primary page load,
 seven-day rendering, explicit probability wording, empty and verified states,
 reload idempotency, a clock-driven two-visit verification, inert markup-like
 DOM fixtures, alert states, climate block smoke checks, and a fresh visit with
-no automatic IP/device lookup followed by manual city search.
+no automatic IP/device lookup followed by manual city search. The suite also
+runs axe against the mocked rendered page (WCAG 2.2 A/AA, serious and critical
+findings), exercises the visible stale-cache label after a failed refresh, and
+checks real service-worker registration at the subpath plus an offline reload
+with an unrelated cache preserved.
 
 Automation catches only a subset of accessibility issues. It does not test:
 
@@ -52,8 +57,12 @@ Automation catches only a subset of accessibility issues. It does not test:
   the interface has English/French strings. A French pass is needed.
 - No manual screen-reader or full keyboard pass has been recorded for the new
   verification and alert components.
-- The existing `ci:a11y` script loads the live app; it is not part of the
-  deterministic CI workflow yet. An axe pass against the mocked fixture still
-  needs to be added after triaging baseline scans.
-- HTML validation, markdown links and spelling checks are not yet wired into
-  the workflow.
+- The existing `ci:a11y` script loads the live app; the deterministic CI axe
+  pass covers one mocked rendered state instead. Other dynamic states and the
+  live network path do not have equivalent coverage yet.
+- External-link checking (Lychee) and a full offline/update service-worker
+  lifecycle matrix are not in CI yet. Relative Markdown links are checked by
+  the local script.
+- The html-validate configuration disables legacy inline-style and a few
+  stylistic rules. It passes the current index.html only; the generated DOM is
+  not HTML-validated.

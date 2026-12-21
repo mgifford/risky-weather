@@ -26,6 +26,7 @@ const App = (() => {
         const parsedUrl = Location.parseShareParams(window.location.search);
         if (parsedUrl.language) I18n.setLanguage(parsedUrl.language);
         document.getElementById('html-root').lang = I18n.getCurrentLanguage();
+        if (typeof UI.applyTranslations === 'function') UI.applyTranslations();
 
         // Hide language toggle until localization is ready
         UI.updateLanguageToggle(true);
@@ -390,7 +391,9 @@ const App = (() => {
         const { lat, lon } = picked;
         const city = picked.displayName || picked.name;
         const country = picked.country || '';
+        const locationKey = Verification.locationKey(lat, lon);
         currentSelection = picked;
+        let latestCurrentData = null;
 
         // A newer selection or navigation aborts this request stream. Request
         // tokens also stop a late response from an aborted stream touching UI.
@@ -433,6 +436,7 @@ const App = (() => {
             const currentData = await API.fetchCurrentWeather(lat, lon, signal);
             if (isStale()) return;
             if (currentData) {
+                latestCurrentData = currentData;
                 UI.renderCurrentConditions(currentData, config.nameA, config.nameB, config.units, config.isCanada);
             }
         } catch (currentError) {
@@ -466,6 +470,15 @@ const App = (() => {
 
             const todayData = renderForecast(forecastData, config);
             if (!simulation) {
+                // Keep a last-known response for this normalized location. It is
+                // shown only after a failed refresh, always with its timestamp
+                // and a visible "may be stale" label.
+                Storage.saveCachedForecast(locationKey, {
+                    forecast: forecastData,
+                    current: latestCurrentData,
+                    savedAt: new Date().toISOString()
+                });
+                UI.setDataFreshness('');
                 saveForecastForHistory(forecastData, config, lat, lon, city, country);
                 try {
                     await Battles.verifyEligibleDays();
@@ -515,17 +528,39 @@ const App = (() => {
             }
         } catch (error) {
             if (isStale()) return;
-            const errorMsg = I18n.t('status.apiError', error.message);
-            UI.setStatus(errorMsg);
-            UI.announce(errorMsg);
-            const forecastList = UI.getElement('forecastList');
-            forecastList.textContent = '';
-            const errorRow = document.createElement('tr');
-            const errorCell = document.createElement('td');
-            errorCell.colSpan = 3;
-            errorCell.textContent = 'Weather data could not be loaded. Check your connection and try again, or use an official forecast link.';
-            errorRow.appendChild(errorCell);
-            forecastList.appendChild(errorRow);
+            const cached = Storage.getCachedForecast(locationKey);
+            let showedCache = false;
+            if (cached && cached.forecast) {
+                try {
+                    renderForecast(cached.forecast, config);
+                    if (cached.current) {
+                        latestCurrentData = cached.current;
+                        UI.renderCurrentConditions(cached.current, config.nameA, config.nameB, config.units, config.isCanada);
+                    }
+                    const savedMs = Date.parse(cached.savedAt);
+                    const when = Number.isFinite(savedMs) ? new Date(savedMs).toLocaleString() : 'an unknown time';
+                    const staleMessage = `Showing saved forecast data retrieved at ${when}. It may be stale. New forecast data could not be loaded.`;
+                    UI.setDataFreshness(staleMessage);
+                    UI.setStatus('Showing saved forecast data. It may be stale.', 'warning');
+                    UI.announce(staleMessage);
+                    showedCache = true;
+                } catch (cacheError) {
+                    console.warn('Could not display the cached forecast:', cacheError);
+                }
+            }
+            if (!showedCache) {
+                const errorMsg = I18n.t('status.apiError', error.message);
+                UI.setStatus(errorMsg);
+                UI.announce(errorMsg);
+                const forecastList = UI.getElement('forecastList');
+                forecastList.textContent = '';
+                const errorRow = document.createElement('tr');
+                const errorCell = document.createElement('td');
+                errorCell.colSpan = 3;
+                errorCell.textContent = 'Weather data could not be loaded. Check your connection and try again, or use an official forecast link.';
+                errorRow.appendChild(errorCell);
+                forecastList.appendChild(errorRow);
+            }
         }
 
         if (isStale()) return;

@@ -50,16 +50,22 @@ error messages. Diagnostics use general failure descriptions.
 
 The app stores these keys in local storage: `user_loc_v6` (the normalized
 location selection), `history_v7` (normalized forecast snapshots),
-`verifications_v7` (verification results), `migration_v7`, the old data keys
-retained as legacy (`history_v6`, `scoreboard_v6`, `last_scored_date_v6`),
-`app_language`, `preferred-theme`, and optional RSS/CAT caches under the
-`riskyWeather:` prefix. No analytics identifiers are stored.
+`verifications_v7` (verification results), `migration_v7`, `forecast_cache_v1` (last successful forecast/current response
+per location, with its retrieval time), the old data keys retained as legacy
+(`history_v6`, `scoreboard_v6`, `last_scored_date_v6`), `app_language`,
+`preferred-theme`, and optional RSS/CAT caches under the `riskyWeather:`
+prefix. No analytics identifiers are stored.
 
 Retention: at most 31 collection dates per location and no more than 180 days
 relative to that location's newest saved date. Legacy v6 records are retained
 but marked unverified and never scored. A failed or blocked local storage
 write falls back to an in-memory store for the current visit, with a visible
 notice that the session will not be remembered.
+
+`forecast_cache_v1` keeps at most five location entries. Each entry is only
+shown after a failed refresh, with its retrieval timestamp and a visible "may
+be stale" label. A stale cached forecast is not re-saved into history or
+treated as a new forecast. Clearing forecast history removes it.
 
 ## Controls
 

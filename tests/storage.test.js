@@ -221,3 +221,18 @@ test('updateUrl writes rounded validated coordinates and preserves unrelated que
   const parsed = Storage.getUrlParams();
   assert.ok(parsed);
 });
+
+test('last-known forecast cache keeps at most five locations and is cleared with history data', () => {
+  const { Storage } = setup();
+  const entry = { savedAt: '2026-12-20T12:00:00.000Z', forecast: { daily: { time: ['2026-12-20'] } }, current: null };
+  for (let i = 0; i < 6; i++) {
+    Storage.saveCachedForecast('loc-' + i, { ...entry, savedAt: `2026-12-${10 + i}T12:00:00.000Z` });
+  }
+  assert.equal(Storage.getCachedForecast('loc-0'), null, 'oldest entry is evicted');
+  assert.equal(Storage.getCachedForecast('loc-5').savedAt, '2026-12-15T12:00:00.000Z');
+  assert.equal(Storage.getCachedForecast('loc-5').forecast.daily.time[0], '2026-12-20');
+  assert.equal(Storage.getCachedForecast({}), null);
+
+  Storage.clearHistoryData();
+  assert.equal(Storage.getCachedForecast('loc-5'), null);
+});

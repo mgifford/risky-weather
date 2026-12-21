@@ -36,7 +36,9 @@ There is no build step, server application, account or API key.
   unavailable/unsupported state.
 - A verification panel with per-metric, per-lead-time mean absolute errors on
   common valid days. It does not declare an overall winner. Forecast history
-  and verification stay in this browser.
+  and verification stay in this browser. A failed forecast refresh may show
+  the last saved response for that location with its retrieval time and a
+  visible stale label; it is never treated as current.
 
 ## Location, privacy and storage
 
@@ -88,6 +90,7 @@ npm test              # Node unit and mocked verification-flow tests
 npm run test:e2e      # Playwright browser tests (mocked providers, root and subpath)
 npm run test:all      # every test file
 npm run ci:security   # supplemental static scan of the actual app root
+npm run ci:docs       # HTML, Markdown, CSpell and relative-link checks
 ```
 
 Browser tests use Google Chrome when present and otherwise Playwright
