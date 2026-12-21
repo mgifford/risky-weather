@@ -1234,3 +1234,55 @@ test('projection language control translates results in place and shares the pre
   assert.notEqual(await page.evaluate(() => getComputedStyle(document.getElementById('language-toggle-btn')).display), 'none');
   assert.equal(await page.textContent('label[for="unit-system-select"]'), 'Unités de mesure');
 });
+
+test('reset confirmation cancel preserves data and focus; accepting clears app data but keeps preferences', async t => {
+  const { server, port } = await startStaticServer();
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); server.close(); });
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await context.newPage();
+  await installRoutes(page);
+  await page.goto(`http://127.0.0.1:${port}${PREFIX}?lat=51.5074&lon=-0.1278&blocks=education`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+  await page.evaluate(() => {
+    localStorage.setItem('preferred-theme', 'dark');
+    localStorage.setItem('app_language', 'en');
+  });
+  await page.focus('#reset-btn');
+  const before = await page.evaluate(() => ({
+    history: localStorage.getItem('history_v7'),
+    location: localStorage.getItem('user_loc_v6'),
+    search: location.search
+  }));
+  let dialogType = null;
+  page.once('dialog', async dialog => {
+    dialogType = dialog.type();
+    await dialog.dismiss();
+  });
+  await page.click('#reset-btn');
+  await page.waitForTimeout(150);
+  assert.equal(dialogType, 'confirm');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'reset-btn');
+  const afterCancel = await page.evaluate(() => ({
+    history: localStorage.getItem('history_v7'),
+    location: localStorage.getItem('user_loc_v6'),
+    search: location.search
+  }));
+  assert.deepEqual(afterCancel, before);
+
+  page.once('dialog', async dialog => { await dialog.accept(); });
+  await page.click('#reset-btn');
+  await page.waitForLoadState('domcontentloaded');
+  const afterReset = await page.evaluate(() => ({
+    history: localStorage.getItem('history_v7'),
+    location: localStorage.getItem('user_loc_v6'),
+    search: location.search,
+    theme: localStorage.getItem('preferred-theme'),
+    language: localStorage.getItem('app_language')
+  }));
+  assert.equal(JSON.parse(afterReset.history || '[]').length, 0);
+  assert.equal(afterReset.location, null);
+  assert.equal(new URLSearchParams(afterReset.search).has('lat'), false);
+  assert.equal(afterReset.theme, 'dark');
+  assert.equal(afterReset.language, 'en');
+});
