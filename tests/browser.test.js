@@ -109,7 +109,17 @@ function forecastPayload(startDate = null, models = 'ecmwf_ifs025,gfs_seamless')
       daily[`${field}_${modelB}`] = values.map((value, index) => value + (index === 3 ? 1 : 0));
     }
   }
-  return { timezone: 'Europe/London', daily };
+  const daily_units = { time: 'iso8601' };
+  for (const [field, values] of Object.entries(base)) {
+    for (const modelId of modelIds) {
+      daily_units[`${field}_${modelId}`] = field.startsWith('temperature') ? '°C'
+        : field === 'precipitation_probability_max' ? '%'
+        : field === 'precipitation_sum' ? 'mm'
+        : field === 'snowfall_sum' ? 'cm'
+        : field.startsWith('wind') ? 'km/h' : 'wmo code';
+    }
+  }
+  return { timezone: 'Europe/London', daily_units, daily };
 }
 
 function climatePayload(startDate, endDate, models, fields) {

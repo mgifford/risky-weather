@@ -34,9 +34,297 @@ const API = (() => {
     };
     const MAX_NORMALS_CACHE_ENTRIES = 24;
 
+    const PROVENANCE_SCHEMA_VERSION = 1;
+    const FALLBACK_METRIC_DEFS = {
+        tempMax: { field: 'temperature_2m_max', unit: '°C', semantics: 'daily maximum' },
+        tempMin: { field: 'temperature_2m_min', unit: '°C', semantics: 'daily minimum' },
+        precipProbabilityMax: { field: 'precipitation_probability_max', unit: '%', semantics: 'maximum of preceding-hour probabilities; not a whole-day probability' },
+        precipAmount: { field: 'precipitation_sum', unit: 'mm', semantics: 'daily total' },
+        snowAmount: { field: 'snowfall_sum', unit: 'cm', semantics: 'daily snowfall' },
+        windSpeedMax: { field: 'windspeed_10m_max', unit: 'km/h', semantics: 'daily maximum wind speed' },
+        windGustsMax: { field: 'windgusts_10m_max', unit: 'km/h', semantics: 'daily maximum wind gust' },
+        weatherCode: { field: 'weather_code', unit: 'wmo code', semantics: 'provider weather code' }
+    };
+
+    function forecastMetrics() {
+        const source = typeof ModelRegistry !== 'undefined' && ModelRegistry.metrics
+            ? ModelRegistry.metrics : FALLBACK_METRIC_DEFS;
+        return Object.entries(source).map(([key, spec]) => ({
+            key, field: spec.field, unit: spec.unit, semantics: spec.semantics || ''
+        }));
+    }
+
+    function isValidForecastDate(value) {
+        if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+        const date = new Date(`${value}T00:00:00Z`);
+        return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+    }
+
+    function validateForecastStructure(data) {
+        if (!data || !data.daily || !Array.isArray(data.daily.time)) {
+            throw new Error('Forecast response has no daily time series.');
+        }
+        const seen = new Set();
+        for (const date of data.daily.time) {
+            if (!isValidForecastDate(date)) throw new Error('Forecast response contains an invalid local date.');
+            if (seen.has(date)) throw new Error('Forecast response contains duplicate local dates.');
+            seen.add(date);
+        }
+        if (!data.timezone || typeof data.timezone !== 'string') throw new Error('Forecast response is missing its local timezone.');
+        try { new Intl.DateTimeFormat('en-US', { timeZone: data.timezone }).format(0); }
+        catch (error) { throw new Error(`Forecast response has an invalid timezone: ${data.timezone}`); }
+        return data.daily.time;
+    }
+
+    function unitMatches(spec, unit) {
+        const actual = String(unit || '').trim().toLowerCase();
+        const expected = String(spec.unit || '').trim().toLowerCase();
+        return actual === expected || (spec.key === 'weatherCode' && actual === 'wmo code');
+    }
+
+    function findSeriesKey(data, spec, modelId, singleModel) {
+        const suffixed = `${spec.field}_${modelId}`;
+        const hasSuffixed = Array.isArray(data.daily[suffixed]);
+        const hasPlain = Array.isArray(data.daily[spec.field]);
+        if (singleModel) {
+            if (hasSuffixed && hasPlain) throw new Error(`Ambiguous single-model response for ${spec.field}.`);
+            if (hasSuffixed) return suffixed;
+            if (hasPlain) return spec.field;
+            return null;
+        }
+        if (hasSuffixed) return suffixed;
+        if (hasPlain) throw new Error(`Ambiguous unsuffixed response field in a multi-model response: ${spec.field}.`);
+        return null;
+    }
+
+    function provenanceEntry({ requestedModelId, actualSourceModelId, kind, reason, collectedAt, spec, sourceDescription, sharedWith, fallbackModelId }) {
+        const entry = {
+            requestedModelId,
+            actualSourceModelId,
+            provider: 'Open-Meteo Forecast API',
+            kind,
+            reason,
+            collectedAt,
+            issuedAt: null,
+            units: spec.unit,
+            semantics: spec.semantics
+        };
+        if (sourceDescription) entry.sourceDescription = sourceDescription;
+        if (sharedWith) entry.sharedWith = sharedWith;
+        if (fallbackModelId) entry.fallbackModelId = fallbackModelId;
+        return entry;
+    }
+
     /**
-     * Fetch forecast data for two models
-     * For Canada: also fetches GEM Global to fill in days 3-6
+     * Add the per-model, per-date, per-metric provenance record. This function
+     * reads only fields that belong to the requested model. A provider-derived
+     * probability is never credited to a deterministic model identity.
+     */
+    function annotateBaseProvenance(data, modelIds, collectedAt) {
+        const dates = validateForecastStructure(data);
+        const byModel = {};
+        const metrics = forecastMetrics();
+        for (const modelId of modelIds) {
+            const model = typeof ModelRegistry !== 'undefined' ? ModelRegistry.get(modelId) : null;
+            byModel[modelId] = {};
+            for (const date of dates) byModel[modelId][date] = {};
+            for (const spec of metrics) {
+                const key = findSeriesKey(data, spec, modelId, modelIds.length === 1);
+                if (!key) {
+                    for (const date of dates) {
+                        byModel[modelId][date][spec.key] = provenanceEntry({
+                            requestedModelId: modelId, actualSourceModelId: null, kind: 'missing',
+                            reason: 'missing-value', collectedAt, spec
+                        });
+                    }
+                    continue;
+                }
+                const values = data.daily[key];
+                if (values.length !== dates.length) throw new Error(`Forecast series length mismatch for ${key}.`);
+                const firstValue = values.find(value => value !== null && value !== undefined);
+                if (firstValue !== undefined && !unitMatches(spec, data.daily_units && data.daily_units[key])) {
+                    throw new Error(`Incompatible unit for ${key}: ${data.daily_units ? data.daily_units[key] : 'missing'}.`);
+                }
+                for (let index = 0; index < dates.length; index++) {
+                    const value = values[index];
+                    if (value === null || value === undefined) {
+                        byModel[modelId][dates[index]][spec.key] = provenanceEntry({
+                            requestedModelId: modelId, actualSourceModelId: null, kind: 'missing',
+                            reason: 'missing-value', collectedAt, spec
+                        });
+                    } else if (typeof value !== 'number' || !Number.isFinite(value)) {
+                        values[index] = null;
+                        byModel[modelId][dates[index]][spec.key] = provenanceEntry({
+                            requestedModelId: modelId, actualSourceModelId: null, kind: 'unknown',
+                            reason: 'invalid-non-finite-value', collectedAt, spec
+                        });
+                    } else if (spec.key === 'precipProbabilityMax') {
+                        byModel[modelId][dates[index]][spec.key] = provenanceEntry({
+                            requestedModelId: modelId, actualSourceModelId: null, kind: 'provider-derived',
+                            reason: 'provider-derived-probability',
+                            sourceDescription: model && model.probabilitySource ? model.probabilitySource : 'provider ensemble-derived probability',
+                            collectedAt, spec
+                        });
+                    } else {
+                        byModel[modelId][dates[index]][spec.key] = provenanceEntry({
+                            requestedModelId: modelId, actualSourceModelId: modelId, kind: 'native',
+                            reason: 'native-requested-model', collectedAt, spec
+                        });
+                    }
+                }
+            }
+        }
+        data.provenance = {
+            schemaVersion: PROVENANCE_SCHEMA_VERSION,
+            collectedAt,
+            issuedAt: null,
+            timezone: data.timezone,
+            byModel
+        };
+        return data;
+    }
+
+    function modelNeedsFallback(data, modelId) {
+        const days = data.provenance && data.provenance.byModel && data.provenance.byModel[modelId];
+        if (!days) return true;
+        for (const date of Object.keys(days)) {
+            for (const entry of Object.values(days[date])) {
+                if (entry.kind === 'missing' || entry.kind === 'unknown') return true;
+            }
+        }
+        return false;
+    }
+
+    function markFallbackUnavailable(data, modelId) {
+        const days = data.provenance && data.provenance.byModel && data.provenance.byModel[modelId];
+        if (!days) return;
+        for (const date of Object.keys(days)) {
+            for (const entry of Object.values(days[date])) {
+                if (entry.kind === 'missing' || entry.kind === 'unknown') entry.reason = 'fallback-unavailable';
+            }
+        }
+    }
+
+    function emptyProvenanceEntry(modelId, spec, collectedAt) {
+        return provenanceEntry({
+            requestedModelId: modelId, actualSourceModelId: null, kind: 'missing',
+            reason: 'missing-value', collectedAt, spec
+        });
+    }
+
+    /**
+     * Merge same-family fallback values into only the regional model's missing
+     * fields. Dates are aligned by ISO date; valid regional values and the
+     * other model are never overwritten. Fallback data may be a single-model
+     * response (unsuffixed fields) or the already validated comparator data.
+     */
+    function applyFallbackToData(baseData, fallbackData, regionalId, fallbackId, options = {}) {
+        validateForecastStructure(fallbackData);
+        const clone = typeof structuredClone === 'function'
+            ? structuredClone(baseData) : JSON.parse(JSON.stringify(baseData));
+        const baseDates = baseData.daily.time.slice();
+        const fallbackDates = fallbackData.daily.time.slice();
+        const allDates = Array.from(new Set([...baseDates, ...fallbackDates])).sort().slice(0, 7);
+        const baseIndex = new Map(baseDates.map((date, index) => [date, index]));
+        const fallbackIndex = new Map(fallbackDates.map((date, index) => [date, index]));
+        const metrics = forecastMetrics();
+        for (const key of Object.keys(baseData.daily)) {
+            if (key === 'time') continue;
+            clone.daily[key] = allDates.map(date => {
+                const index = baseIndex.get(date);
+                return index === undefined ? null : (baseData.daily[key] && baseData.daily[key][index] !== undefined ? baseData.daily[key][index] : null);
+            });
+        }
+        clone.daily.time = allDates;
+        clone.provenance = clone.provenance && clone.provenance.byModel ? clone.provenance : baseData.provenance;
+        for (const modelId of Object.keys(clone.provenance.byModel)) {
+            for (const date of allDates) {
+                if (!clone.provenance.byModel[modelId][date]) {
+                    clone.provenance.byModel[modelId][date] = {};
+                    for (const spec of metrics) {
+                        clone.provenance.byModel[modelId][date][spec.key] = emptyProvenanceEntry(modelId, spec, options.collectedAt || new Date().toISOString());
+                    }
+                }
+            }
+        }
+        for (const spec of metrics) {
+            const regKey = `${spec.field}_${regionalId}`;
+            if (!Array.isArray(clone.daily[regKey])) clone.daily[regKey] = new Array(allDates.length).fill(null);
+        }
+        const fallbackKeys = {};
+        for (const spec of metrics) {
+            fallbackKeys[spec.key] = findSeriesKey(fallbackData, spec, fallbackId, true);
+            if (fallbackKeys[spec.key]) {
+                const values = fallbackData.daily[fallbackKeys[spec.key]];
+                const first = values.find(value => value !== null && value !== undefined);
+                if (first !== undefined && !unitMatches(spec, fallbackData.daily_units && fallbackData.daily_units[fallbackKeys[spec.key]])) {
+                    throw new Error(`Incompatible fallback unit for ${fallbackKeys[spec.key]}.`);
+                }
+                if (values.length !== fallbackData.daily.time.length) throw new Error(`Fallback series length mismatch for ${fallbackKeys[spec.key]}.`);
+            }
+        }
+        for (const date of allDates) {
+            const targetIndex = allDates.indexOf(date);
+            const base = baseIndex.get(date);
+            const fbIndex = fallbackIndex.get(date);
+            for (const spec of metrics) {
+                const regKey = `${spec.field}_${regionalId}`;
+                const current = clone.daily[regKey][targetIndex];
+                if (current !== null && current !== undefined) continue;
+                const fallbackKey = fallbackKeys[spec.key];
+                let fallbackValue = null;
+                if (fallbackKey && fbIndex !== undefined) fallbackValue = fallbackData.daily[fallbackKey][fbIndex];
+                if (fallbackValue === null || fallbackValue === undefined) continue;
+                if (typeof fallbackValue !== 'number' || !Number.isFinite(fallbackValue)) continue;
+                clone.daily[regKey][targetIndex] = fallbackValue;
+                if (spec.key === 'precipProbabilityMax') {
+                    const fallbackModel = typeof ModelRegistry !== 'undefined' ? ModelRegistry.get(fallbackId) : null;
+                    clone.provenance.byModel[regionalId][date][spec.key] = provenanceEntry({
+                        requestedModelId: regionalId, actualSourceModelId: null, kind: 'provider-derived',
+                        reason: 'missing-regional-value', sourceDescription: fallbackModel && fallbackModel.probabilitySource
+                            ? fallbackModel.probabilitySource : 'provider ensemble-derived probability',
+                        collectedAt: options.collectedAt, sharedWith: options.sharedWith || null, fallbackModelId: fallbackId, spec
+                    });
+                } else {
+                    clone.provenance.byModel[regionalId][date][spec.key] = provenanceEntry({
+                        requestedModelId: regionalId, actualSourceModelId: fallbackId, kind: 'fallback',
+                        reason: 'missing-regional-value', collectedAt: options.collectedAt,
+                        sharedWith: options.sharedWith || null, fallbackModelId: fallbackId, spec
+                    });
+                }
+            }
+        }
+        return clone;
+    }
+
+    async function fetchSingleModelForecast(lat, lon, modelId, externalSignal) {
+        const params = new URLSearchParams({
+            latitude: lat,
+            longitude: lon,
+            daily: 'temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,snowfall_sum,windspeed_10m_max,windgusts_10m_max,weather_code',
+            models: modelId,
+            timezone: 'auto',
+            temperature_unit: 'celsius',
+            precipitation_unit: 'mm',
+            wind_speed_unit: 'kmh'
+        });
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), CONFIG.FORECAST_TIMEOUT);
+        const detachAbort = linkAbort(externalSignal, controller);
+        try {
+            const response = await fetch(`${BASE_FORECAST}?${params}`, { signal: controller.signal });
+            if (!response.ok) throw new Error(`Fetch failed: ${response.status}`);
+            return await response.json();
+        } finally {
+            clearTimeout(timeoutId);
+            detachAbort();
+        }
+    }
+
+    /**
+     * Fetch forecast data for two models. A documented same-family fallback is
+     * requested only when a missing/unknown field requires it, for whichever
+     * model occupies which column.
      */
     async function fetchForecast(lat, lon, modelA, modelB, isCanada = false, externalSignal = null) {
         const params = new URLSearchParams({
@@ -58,16 +346,32 @@ const API = (() => {
             const response = await fetch(`${BASE_FORECAST}?${params}`, { signal: controller.signal });
             if (!response.ok) throw new Error(`API returned ${response.status}`);
             let data = await response.json();
-
-            // A same-family fallback may fill regional gaps. The registry owns
-            // the policy and field names; this only follows it.
-            const fallbackId = isCanada && typeof ModelRegistry !== 'undefined'
-                ? ModelRegistry.fallbackFor(modelA)
-                : (isCanada && modelA === 'gem_regional' ? 'gem_global' : null);
-            if (fallbackId) {
-                data = await mergeWithFallback(lat, lon, data, modelA, modelB, fallbackId, externalSignal);
+            const collectedAt = new Date().toISOString();
+            annotateBaseProvenance(data, [modelA, modelB], collectedAt);
+            for (const [requested, other] of [[modelA, modelB], [modelB, modelA]]) {
+                const fallbackId = typeof ModelRegistry !== 'undefined'
+                    ? ModelRegistry.fallbackFor(requested)
+                    : (requested === 'gem_regional' ? 'gem_global' : null);
+                if (!fallbackId || !modelNeedsFallback(data, requested)) continue;
+                const sharedWith = fallbackId === modelA || fallbackId === modelB ? fallbackId : null;
+                let fallbackData;
+                let fallbackCollectedAt = collectedAt;
+                if (sharedWith) {
+                    fallbackData = data;
+                } else {
+                    try {
+                        fallbackData = await fetchSingleModelForecast(lat, lon, fallbackId, externalSignal);
+                        fallbackCollectedAt = new Date().toISOString();
+                    } catch (fallbackError) {
+                        console.warn(`${fallbackId} fallback fetch failed: ${fallbackError.message}`);
+                        markFallbackUnavailable(data, requested);
+                        continue;
+                    }
+                }
+                data = applyFallbackToData(data, fallbackData, requested, fallbackId, {
+                    sharedWith, collectedAt: fallbackCollectedAt, comparatorId: other
+                });
             }
-
             return data;
         } catch (error) {
             throw new Error(`Forecast fetch failed: ${error.message}`);
@@ -78,122 +382,20 @@ const API = (() => {
     }
 
     /**
-     * Merge GEM Regional (days 0-2) with GEM Global (days 3-6)
-     * Keeps the accurate short-term forecasts, extends with global model
+     * Compatibility helper for tests and callers that already hold a regional
+     * response and a fallback response. fetchForecast is the normal entrypoint.
      */
-    async function mergeWithFallback(lat, lon, regionalData, regionalModel, modelB, fallbackId, externalSignal = null) {
-        // Try GEM Global first; if that fails, try modelB (e.g., ECMWF) as a longer-horizon fallback
-        const tryFetch = async (models) => {
-            const params = new URLSearchParams({
-                latitude: lat,
-                longitude: lon,
-                daily: 'temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,snowfall_sum,windspeed_10m_max,windgusts_10m_max,weather_code',
-                models,
-                timezone: 'auto',
-                temperature_unit: 'celsius',
-                precipitation_unit: 'mm',
-                wind_speed_unit: 'kmh'
-            });
-
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), CONFIG.FORECAST_TIMEOUT);
-            const detachAbort = linkAbort(externalSignal, controller);
-
-            try {
-                const response = await fetch(`${BASE_FORECAST}?${params}`, { signal: controller.signal });
-                if (!response.ok) throw new Error(`Fetch failed: ${response.status}`);
-                const data = await response.json();
-                return data;
-            } catch (err) {
-                throw err;
-            } finally {
-                clearTimeout(timeoutId);
-                detachAbort();
-            }
-        };
-
-        try {
-            const fallbackData = await tryFetch(fallbackId);
-            return blendForecasts(regionalData, fallbackData, regionalModel, fallbackId);
-        } catch (errGlobal) {
-            console.warn(`${fallbackId} fetch failed: ${errGlobal.message}`);
-            // Never copy modelB into the GEM series: that would compare a
-            // model against itself under two names. Prefer the shorter,
-            // honestly-labelled regional series instead.
-            return regionalData;
+    function blendForecasts(regionalData, globalData, regionalId = 'gem_regional', fallbackId = 'gem_global', comparatorId = null) {
+        const base = typeof structuredClone === 'function'
+            ? structuredClone(regionalData) : JSON.parse(JSON.stringify(regionalData));
+        const modelIds = [regionalId];
+        if (comparatorId) modelIds.push(comparatorId);
+        if (!base.provenance || !base.provenance.byModel) {
+            annotateBaseProvenance(base, modelIds, new Date().toISOString());
         }
-    }
-
-    /**
-     * Combine GEM Regional with GEM Global when the regional series is short.
-     * Dates are aligned explicitly and every fallback value carries per-date,
-     * per-variable provenance. GEM Global is the same model at coarser
-     * resolution: it is a fallback source, not independent evidence.
-     */
-    function blendForecasts(regionalData, globalData, regionalId = 'gem_regional', fallbackId = 'gem_global') {
-        const clone = typeof structuredClone === 'function'
-            ? structuredClone(regionalData)
-            : JSON.parse(JSON.stringify(regionalData));
-        const regionalTimes = regionalData.daily?.time || [];
-        const globalTimes = globalData?.daily?.time || [];
-        const allDates = Array.from(new Set([...regionalTimes, ...globalTimes]))
-            .sort()
-            .slice(0, 7);
-        const regIndex = new Map(regionalTimes.map((date, i) => [date, i]));
-        const globIndex = new Map(globalTimes.map((date, i) => [date, i]));
-
-        clone.daily = clone.daily || {};
-        // Realign every existing regional array to the date union.
-        for (const key of Object.keys(regionalData.daily || {})) {
-            if (key === 'time') continue;
-            const original = regionalData.daily[key] || [];
-            clone.daily[key] = allDates.map(date => {
-                const i = regIndex.get(date);
-                return i !== undefined && original[i] != null ? original[i] : null;
-            });
-        }
-        clone.daily.time = allDates;
-
-        const variables = typeof ModelRegistry !== 'undefined'
-            ? ModelRegistry.blendVariables(regionalId, fallbackId)
-            : (() => {
-                const fields = [
-                    ['tempMax', 'temperature_2m_max'], ['tempMin', 'temperature_2m_min'],
-                    ['precipProbabilityMax', 'precipitation_probability_max'], ['precipAmount', 'precipitation_sum'],
-                    ['snowAmount', 'snowfall_sum'], ['windSpeedMax', 'windspeed_10m_max'],
-                    ['windGustsMax', 'windgusts_10m_max'], ['weatherCode', 'weather_code']
-                ];
-                const fallback = {};
-                for (const [key, field] of fields) fallback[key] = { reg: `${field}_${regionalId}`, fallback: `${field}_${fallbackId}` };
-                return fallback;
-            })();
-
-        for (const spec of Object.values(variables)) {
-            if (!clone.daily[spec.reg]) clone.daily[spec.reg] = new Array(allDates.length).fill(null);
-        }
-
-        const provenanceByDate = {};
-        allDates.forEach((date, i) => {
-            provenanceByDate[date] = {};
-            for (const [field, spec] of Object.entries(variables)) {
-                const regI = regIndex.get(date);
-                const globI = globIndex.get(date);
-                const regionalValue = regI !== undefined ? regionalData.daily?.[spec.reg]?.[regI] : null;
-                if (regionalValue != null) {
-                    provenanceByDate[date][field] = 'gem_regional';
-                } else {
-                    const globalValue = globI !== undefined ? globalData?.daily?.[spec.fallback]?.[globI] : null;
-                    clone.daily[spec.reg][i] = globalValue != null ? globalValue : null;
-                    provenanceByDate[date][field] = globalValue != null ? 'gem_global' : null;
-                }
-            }
+        return applyFallbackToData(base, globalData, regionalId, fallbackId, {
+            collectedAt: new Date().toISOString()
         });
-
-        clone.provenance = {
-            byDate: provenanceByDate,
-            note: 'gem_global is the same GEM model at global resolution, used only where the regional series has no value. It is a fallback source, not independent evidence.'
-        };
-        return clone;
     }
 
     /**

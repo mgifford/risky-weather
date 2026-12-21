@@ -29,6 +29,10 @@ test('blendForecasts aligns by date, keeps other models, and records per-variabl
   // Deliberately unsorted regional dates; global has one extra day.
   const regional = {
     timezone: 'America/Toronto',
+    daily_units: {
+      temperature_2m_max_gem_regional: '°C', temperature_2m_min_gem_regional: '°C',
+      temperature_2m_max_ecmwf_ifs025: '°C', precipitation_sum_gem_regional: 'mm'
+    },
     daily: {
       time: ['2026-01-02', '2026-01-01'],
       temperature_2m_max_gem_regional: [20, 10],
@@ -38,6 +42,10 @@ test('blendForecasts aligns by date, keeps other models, and records per-variabl
     }
   };
   const global = {
+    timezone: 'America/Toronto',
+    daily_units: {
+      temperature_2m_max_gem_global: '°C', temperature_2m_min_gem_global: '°C', precipitation_sum_gem_global: 'mm'
+    },
     daily: {
       time: ['2026-01-01', '2026-01-02', '2026-01-03'],
       temperature_2m_max_gem_global: [99, 30, 40],
@@ -46,7 +54,7 @@ test('blendForecasts aligns by date, keeps other models, and records per-variabl
     }
   };
 
-  const out = API.blendForecasts(regional, global);
+  const out = API.blendForecasts(regional, global, 'gem_regional', 'gem_global', 'ecmwf_ifs025');
   assert.deepEqual(Array.from(out.daily.time), ['2026-01-01', '2026-01-02', '2026-01-03']);
   // Regional values stay on their own dates (not shifted by index).
   assert.deepEqual(Array.from(out.daily.temperature_2m_max_gem_regional), [10, 20, 40]);
@@ -54,11 +62,11 @@ test('blendForecasts aligns by date, keeps other models, and records per-variabl
   assert.deepEqual(Array.from(out.daily.temperature_2m_min_gem_regional), [-1, -8, -3]);
   // Other model arrays are realigned to the union, missing dates are null.
   assert.deepEqual(Array.from(out.daily.temperature_2m_max_ecmwf_ifs025), [11, 21, null]);
-  assert.equal(out.provenance.byDate['2026-01-01'].tempMax, 'gem_regional');
-  assert.equal(out.provenance.byDate['2026-01-02'].tempMin, 'gem_global');
-  assert.equal(out.provenance.byDate['2026-01-03'].tempMax, 'gem_global');
-  assert.equal(out.provenance.byDate['2026-01-01'].tempMin, 'gem_regional');
-  assert.match(out.provenance.note, /same GEM model/i);
+  assert.equal(out.provenance.byModel.gem_regional['2026-01-01'].tempMax.actualSourceModelId, 'gem_regional');
+  assert.equal(out.provenance.byModel.gem_regional['2026-01-02'].tempMin.actualSourceModelId, 'gem_global');
+  assert.equal(out.provenance.byModel.gem_regional['2026-01-03'].tempMax.actualSourceModelId, 'gem_global');
+  assert.equal(out.provenance.byModel.gem_regional['2026-01-01'].tempMin.actualSourceModelId, 'gem_regional');
+  assert.equal(out.provenance.byModel.ecmwf_ifs025['2026-01-01'].tempMax.actualSourceModelId, 'ecmwf_ifs025');
   // Input object was not mutated.
   assert.deepEqual(Array.from(regional.daily.time), ['2026-01-02', '2026-01-01']);
   assert.equal(regional.provenance, undefined);
@@ -68,6 +76,10 @@ test('GEM Global failure does not fall back to copying the comparison model', as
   const { API, setFetch } = setupApi();
   const calls = [];
   const regional = {
+    timezone: 'UTC',
+    daily_units: {
+      temperature_2m_max_gem_regional: '°C', temperature_2m_max_ecmwf_ifs025: '°C'
+    },
     daily: {
       time: ['2026-01-01', '2026-01-02'],
       temperature_2m_max_gem_regional: [1, 2],

@@ -201,9 +201,10 @@ const Verification = (() => {
 
         const timezone = isValidTimeZone(data.timezone) ? data.timezone : 'UTC';
         const savedDate = localDate(collected, timezone);
-        const provinceMap = data.provenance && data.provenance.byDate ? data.provenance.byDate : {};
+        const provenanceByModel = data.provenance && data.provenance.byModel ? data.provenance.byModel : null;
 
         function modelDays(modelId) {
+            const modelProvenance = provenanceByModel && provenanceByModel[modelId] ? provenanceByModel[modelId] : null;
             return data.daily.time.map((date, index) => {
                 if (!isValidDateString(date)) return null;
                 const day = {
@@ -219,7 +220,7 @@ const Verification = (() => {
                     weatherCode: toNumberOrNull(data.daily[`weather_code_${modelId}`]?.[index]),
                     provenance: {}
                 };
-                const dayProvenance = provinceMap[date] || {};
+                const dayProvenance = modelProvenance ? (modelProvenance[date] || {}) : {};
                 for (const field of ['tempMax', 'tempMin', 'precipProbabilityMax', 'precipAmount', 'snowAmount', 'windSpeedMax', 'windGustsMax', 'weatherCode']) {
                     if (dayProvenance[field]) day.provenance[field] = dayProvenance[field];
                 }

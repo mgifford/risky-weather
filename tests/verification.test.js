@@ -146,13 +146,15 @@ test('buildForecastRecord keeps probability, amount, snow and temperature separa
 });
 
 test('buildForecastRecord copies per-variable provenance for fallback values', () => {
+  const fallbackEntry = { requestedModelId: 'gem_regional', actualSourceModelId: 'gem_global', kind: 'fallback', reason: 'missing-regional-value', issuedAt: null };
   const data = makeData({
-    provenance: { byDate: { '2026-01-02': { tempMax: 'gem_global', windSpeedMax: 'gem_global' } } }
+    provenance: { schemaVersion: 1, byModel: { gem_regional: { '2026-01-02': { tempMax: fallbackEntry, windSpeedMax: fallbackEntry } } } }
   });
   const record = V.buildForecastRecord({ data, config, lat: 45, lon: -75, now: '2026-01-01T15:00:00Z' });
-  assert.equal(record.forecasts.modelA.days[1].provenance.tempMax, 'gem_global');
-  assert.equal(record.forecasts.modelA.days[1].provenance.windSpeedMax, 'gem_global');
+  assert.equal(record.forecasts.modelA.days[1].provenance.tempMax.actualSourceModelId, 'gem_global');
+  assert.equal(record.forecasts.modelA.days[1].provenance.windSpeedMax.actualSourceModelId, 'gem_global');
   assert.equal(record.forecasts.modelA.days[0].provenance.tempMax, undefined);
+  assert.equal(record.forecasts.modelB.days[1].provenance.tempMax, undefined, 'fallback provenance must not be copied to the other model');
 });
 
 test('buildForecastRecord rejects invalid inputs instead of inventing data', () => {

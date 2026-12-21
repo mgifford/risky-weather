@@ -72,11 +72,14 @@ this document and the labels before changing the scoring.
 - A record has a timezone from the forecast response
   (`data.timezone`), and completion is checked against that timezone, not the
   browser's or UTC date.
-- GEM Regional is blended with GEM Global only when the regional series has no
-  value for that local date. The fallback is recorded per date and per variable
-  as `gem_global`. GEM Global is the same GEM model at coarser resolution, not
-  independent evidence. If GEM Global is unavailable the app keeps the shorter
-  regional series rather than copying the comparison model into the GEM slot.
+- GEM Regional may be blended with GEM Global when the requested regional
+  series has no value for a local date and field. The fallback is recorded per
+  requested model, date and field as source model `gem_global`, kind `fallback`.
+  It applies whichever column the regional model occupies. GEM Global is the
+  same GEM model at coarser resolution, not independent evidence. If GEM Global
+  is unavailable the app keeps the shorter regional series rather than copying
+  the comparison model into the GEM slot. Using GEM Global as the comparator
+  reuses its validated values and marks the source as shared.
 - Forecast and observation grids differ; a reanalysis value is not a truth
   measurement at a point. Errors are comparisons with that estimate only.
 
@@ -104,11 +107,33 @@ legacy: false
 Each day contains numeric fields captured before display transforms:
 `tempMax` (°C), `tempMin` (°C), `precipProbabilityMax` (%),
 `precipAmount` (mm), `snowAmount` (cm), `windSpeedMax`, `windGustsMax`,
-`weatherCode`, `leadDays`, and a per-variable `provenance` object when one is
-known. `leadDays` is the whole-day difference between the location-local
-collection date and the valid date. Missing values are `null`, never `0`.
-Days for the two model slots are aligned by date; a date missing from one
-model stays absent rather than being synthesised.
+`weatherCode`, `leadDays`, and per-field `provenance` objects. `leadDays` is
+the whole-day difference between the location-local collection date and the
+valid date. Missing values are `null`, never `0`. Days for the two model slots
+are aligned by date; a date missing from one model stays absent rather than
+being synthesised.
+
+`data.provenance.schemaVersion` is 1 and is keyed by requested model, ISO local
+date and normalized metric: `byModel[modelId][date][metric]`. Each entry has
+`requestedModelId`, `actualSourceModelId` or `null`, `provider`, `kind`
+(`native`, `fallback`, `provider-derived`, `missing` or `unknown`), `reason`,
+`collectedAt`, `issuedAt: null`, units and semantic detail. A
+`provider-derived` hourly precipitation probability has no deterministic
+actual model identity. Fallback entries also carry `fallbackModelId`; a safe
+reuse of the comparator carries `sharedWith`. `buildForecastRecord` copies
+only the entry for its own model/date/field, so column B never inherits GEM's
+provenance. `issuedAt` is not fabricated: the provider response has no model
+run time.
+
+Open-Meteo two-model responses use `<field>_<modelId>` keys. A genuinely
+single-model response (the fallback request) uses unsuffixed `<field>` keys.
+The adapter accepts the unsuffixed form only for a single requested model,
+rejects ambiguous both-key responses, validates unique ISO dates, lengths,
+timezone and canonical units for every non-null series, and sanitizes
+non-finite values to null with an `unknown` reason. It requests the fallback
+at most once and only when a requested regional model has a missing/unknown
+field. Full historical-record migration and cache/summary versioning remain a
+follow-up for #30.
 
 `Verification.isVerificationEligible` requires schema v2, a location key and
 timezone, both model identifiers, and `simulation !== true` and
@@ -267,10 +292,10 @@ state.
   or probability. Missing comparisons say unavailable/not comparable.
 - Agreement text says that agreement does not guarantee accuracy; models can
   share inputs, assumptions and errors.
-- The GEM Global fallback is shown per date and variable as "GEM source:
-  global-resolution fallback for …" with a note that it is the same model at
-  coarser resolution, not independent evidence. Cross-model GEM filling was
-  removed.
+- The GEM Global fallback is shown per affected model column, date and field
+  in the seven-day table; it names the actual source model and says it is the
+  same model at coarser resolution, not independent evidence. The caption also states that the hourly probability is provider-derived and gives the
+  collection time. Cross-model GEM filling was removed.
 - Extreme-weather flags are worded as Risky Weather illustrative thresholds
   with the numeric threshold (e.g. "Illustrative wind flag: gusts ≥75 km/h"),
   not official alert classifications. Action cards carry a visible note that
@@ -337,7 +362,7 @@ npm run test:e2e      # Playwright: subpath load, reload idempotency, DOM fixtur
 npm run test:all      # all of the above
 ```
 
-Results on 2026-12-21 (Node v22.23.5): `npm test` = 118 tests, 118 pass;
+Results on 2026-12-21 (Node v22.23.5): `npm test` = 123 tests, 123 pass;
 `npm run test:e2e` = 15 tests, 15 pass. Re-run rather than trusting these
 numbers after changes.
 
@@ -355,8 +380,8 @@ Unit test groups:
 - `tests/climate_projections.test.js` — fixed-dataset climate period means, threshold counts, seasonal boundaries, leap days, 90% coverage, units, model-field isolation, zero baseline, deltas and model range/median.
 - `tests/climate_api.test.js` — climate request validation/URL contract, boundary-month inclusion, mocked fetch success/error/abort and no-fetch-on-invalid behavior.
 - `tests/model_registry.test.js` and `tests/geo_model_config.test.js` — country-code model defaults, metadata/fallback/capability records, blend field generation, pair validation and the no-bounding-box selection boundary.
-- `tests/api.test.js` — date alignment/provenance in GEM blending, no
-  comparison-model fallback, requested archive fields/units, archive error → null.
+- `tests/forecast_provenance.test.js` — independent per-model/date/field provenance, either-column GEM fallback, unsuffixed single-model fallback, shared comparator source, zero, duplicate dates and incompatible units.
+- `tests/api.test.js` — date alignment in GEM blending, no comparison-model fallback, requested archive fields/units, archive error → null.
 - `tests/scenario.test.js` — allowlists/ranges/rejection, simulation badge,
   non-mutating application to both model slots, no live-state change.
 - `tests/alerts.test.js` — current feed URL, active/no-alert/stale/unavailable

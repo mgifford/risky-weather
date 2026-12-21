@@ -474,11 +474,14 @@ const UI = (() => {
             const times = Array.isArray(dailyData?.time) ? dailyData.time : [];
             const caption = document.getElementById('seven-day-caption');
             if (caption && typeof Units !== 'undefined') {
-                caption.textContent = `Seven-day model comparison. The percentage is the maximum hourly precipitation probability for that local day, not a whole-day chance of precipitation. Temperatures are in ${Units.label('temperature')}; precipitation amounts in ${Units.label('precip')}; snowfall in ${Units.label('snow')}.`;
+                const collectedAt = provenance && provenance.collectedAt ? new Date(provenance.collectedAt) : null;
+                const collectedText = collectedAt && Number.isFinite(collectedAt.getTime())
+                    ? ` Data collected ${collectedAt.toLocaleString()}.` : '';
+                caption.textContent = `Seven-day model comparison. The percentage is the maximum hourly precipitation probability for that local day, not a whole-day chance of precipitation; that probability is provider-derived from ensemble members, not a deterministic model value. Temperatures are in ${Units.label('temperature')}; precipitation amounts in ${Units.label('precip')}; snowfall in ${Units.label('snow')}.${collectedText}`;
             }
             const nameA = (ELEMENTS.labelA && ELEMENTS.labelA.textContent.trim()) || modelA;
             const nameB = (ELEMENTS.labelB && ELEMENTS.labelB.textContent.trim()) || modelB;
-            const provenanceByDate = provenance?.byDate || {};
+            const provenanceByModel = provenance && provenance.byModel ? provenance.byModel : {};
             const container = ELEMENTS.forecastList;
             if (!container) return;
             container.textContent = '';
@@ -569,19 +572,33 @@ const UI = (() => {
                     }));
                 }
 
-                const dayProv = provenanceByDate[dateStr] || {};
-                const fallbackFields = Object.keys(dayProv)
-                    .filter(field => dayProv[field] === 'gem_global')
-                    .map(field => fieldLabels[field] || field);
-                if (fallbackFields.length > 0) {
-                    dayCell.appendChild(makeElement('div', {
-                        text: `GEM source: global-resolution fallback for ${fallbackFields.join(', ')}`,
-                        attrs: { title: 'GEM Global is the same GEM model at coarser resolution, not an independent forecast.' },
-                        style: { color: 'var(--subtext)', fontSize: '0.72rem', marginTop: '2px' }
-                    }));
-                }
+                const sourceNoteFor = modelId => {
+                    const dayEntries = provenanceByModel[modelId] && provenanceByModel[modelId][dateStr];
+                    if (!dayEntries) return '';
+                    const fallback = [];
+                    const unknown = [];
+                    const sourceIds = new Set();
+                    for (const [field, entry] of Object.entries(dayEntries)) {
+                        if (!entry || typeof entry !== 'object') continue;
+                        const isFallback = entry.kind === 'fallback' || (entry.kind === 'provider-derived' && entry.fallbackModelId);
+                        if (isFallback) {
+                            fallback.push(fieldLabels[field] || field);
+                            if (entry.actualSourceModelId) sourceIds.add(entry.actualSourceModelId);
+                            else if (entry.fallbackModelId) sourceIds.add(entry.fallbackModelId);
+                        } else if (entry.kind === 'unknown') {
+                            unknown.push(fieldLabels[field] || field);
+                        }
+                    }
+                    const parts = [];
+                    if (fallback.length) {
+                        const source = Array.from(sourceIds).map(id => typeof ModelRegistry !== 'undefined' ? ModelRegistry.nameFor(id) : id).join(', ');
+                        parts.push(`${source || 'Fallback source'} fallback for ${fallback.join(', ')}.`);
+                    }
+                    if (unknown.length) parts.push(`Source unknown for ${unknown.join(', ')}.`);
+                    return parts.join(' ');
+                };
 
-                const buildModelCell = (icon, probability, maxTemp, minTemp, details, probabilityTip) => {
+                const buildModelCell = (icon, probability, maxTemp, minTemp, details, probabilityTip, sourceNote = '') => {
                     const td = document.createElement('td');
                     td.title = probabilityTip;
                     td.style.cursor = 'help';
@@ -603,6 +620,12 @@ const UI = (() => {
                             style: { fontSize: '0.75rem', color: 'var(--subtext)', marginTop: '2px' }
                         }));
                     }
+                    if (sourceNote) {
+                        td.appendChild(makeElement('div', {
+                            text: sourceNote,
+                            style: { fontSize: '0.72rem', color: 'var(--subtext)', marginTop: '2px' }
+                        }));
+                    }
                     return td;
                 };
 
@@ -612,11 +635,11 @@ const UI = (() => {
                 tr.appendChild(dayCell);
                 tr.appendChild(buildModelCell(
                     Calculations.getWeatherIcon(codeA), probA, maxA, minA, detailsA,
-                    Calculations.getProbabilityTooltip(probA)
+                    Calculations.getProbabilityTooltip(probA), sourceNoteFor(modelA)
                 ));
                 tr.appendChild(buildModelCell(
                     Calculations.getWeatherIcon(codeB), probB, maxB, minB, detailsB,
-                    Calculations.getProbabilityTooltip(probB)
+                    Calculations.getProbabilityTooltip(probB), sourceNoteFor(modelB)
                 ));
                 container.appendChild(tr);
             });
