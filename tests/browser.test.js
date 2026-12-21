@@ -168,6 +168,7 @@ async function installRoutes(page, options = {}) {
       if (params.has('models') && params.has('daily')) {
         if (options.failForecast) return route.abort();
         const start = options.getForecastStart && options.getForecastStart();
+        if (options.forecastHandler) return options.forecastHandler(route, requestUrl, start);
         return route.fulfill({ json: forecastPayload(start, params.get('models')) });
       }
     }
@@ -1036,4 +1037,59 @@ test('projections page: explicit load, three-model table/chart, cache, unit swit
   const blocking = (results.violations || []).filter(v => ['serious', 'critical'].includes(v.impact));
   assert.deepEqual(blocking.map(v => v.id), [], `axe findings: ${blocking.map(v => v.id + ': ' + v.nodes.length).join('; ')}`);
   assert.deepEqual(pageErrors, []);
+});
+
+
+test('provenance UI: GEM fallback is shown in the correct model column in both model orders', async t => {
+  const { server, port } = await startStaticServer();
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); server.close(); });
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await context.newPage();
+  const requests = [];
+  await installRoutes(page, {
+    forecastHandler: async (route, requestUrl, start) => {
+      const params = requestUrl.searchParams;
+      const models = params.get('models');
+      requests.push(models);
+      if (models === 'gem_global') {
+        const data = forecastPayload(start, 'gem_global');
+        for (const container of [data.daily, data.daily_units]) {
+          for (const key of Object.keys(container)) {
+            if (key === 'time') continue;
+            if (key.endsWith('_gem_global')) container[key.slice(0, -'_gem_global'.length)] = container[key];
+            delete container[key];
+          }
+        }
+        return route.fulfill({ json: data });
+      }
+      const data = forecastPayload(start, models);
+      if (models.includes('gem_regional')) data.daily.temperature_2m_max_gem_regional[1] = null;
+      return route.fulfill({ json: data });
+    }
+  });
+  for (const [models, regionalColumn] of [
+    ['gem_regional,ecmwf_ifs025', 'a'],
+    ['ecmwf_ifs025,gem_regional', 'b']
+  ]) {
+    requests.length = 0;
+    await page.goto(`http://127.0.0.1:${port}${PREFIX}?lat=45.42&lon=-75.69&city=Ottawa&cc=CA&models=${models}&models_v=1&blocks=education`, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+    const row = page.locator('#forecast-list tr').nth(1);
+    const cellA = row.locator('td').nth(1);
+    const cellB = row.locator('td').nth(2);
+    const target = regionalColumn === 'a' ? cellA : cellB;
+    const other = regionalColumn === 'a' ? cellB : cellA;
+    await target.waitFor({ state: 'visible' });
+    assert.match(await target.textContent(), /GEM Global fallback for max temperature/, `fallback note in ${regionalColumn} column`);
+    assert.doesNotMatch(await other.textContent(), /GEM Global fallback/, 'the other model must not inherit GEM provenance');
+    assert.equal(requests.length, 2, 'one primary request plus one GEM Global fallback');
+    assert.match(await page.textContent('#seven-day-caption'), /provider-derived from ensemble members/);
+    const record = await page.evaluate(() => JSON.parse(localStorage.getItem('history_v7') || '[]').find(item => !item.legacy));
+    const regional = record.forecasts[regionalColumn === 'a' ? 'modelA' : 'modelB'];
+    const otherModel = record.forecasts[regionalColumn === 'a' ? 'modelB' : 'modelA'];
+    assert.equal(regional.days[1].provenance.tempMax.actualSourceModelId, 'gem_global');
+    assert.equal(regional.days[1].provenance.tempMax.kind, 'fallback');
+    assert.equal(otherModel.days[1].provenance.tempMax.actualSourceModelId, otherModel.id);
+  }
 });
