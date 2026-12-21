@@ -202,6 +202,44 @@ fixtures and never live API calls.
    implementation prototype measures a complete summary, not the small smoke
    sample above.
 
+## Phase 4B calculation kernel (partial implementation)
+
+`modules/climate_projections.js` now contains the pure normalized calculation
+kernel. It has no network, DOM, storage or rendering code and is not called by
+the weather page. It exports:
+
+- fixed `BASELINE` (1981–2010) and `FUTURE` (2011–2040) windows and
+  `expectedDays` with leap-year handling (10957 and 10958 days);
+- metric specs for mean daily temperature (`temperature_2m_mean`), hot days
+  (`temperature_2m_max > 30°C`), warm nights (`temperature_2m_min > 20°C`) and
+  total precipitation (`precipitation_sum`, mm);
+- `summarizePeriod` with 90% day coverage per period, valid-day counts,
+  explicit `unavailable` / `insufficient-coverage` / `incompatible-unit`
+  statuses, annual breakdowns and canonical units;
+- `comparePeriods`, which subtracts same-model baseline from future values,
+  and `summarizeChanges`, which reports model count, median, minimum and
+  maximum change. It never labels this range as a confidence interval or
+  probability;
+- `CAPABILITIES`, which keeps time-period comparison true and warming levels,
+  scenario selection and probabilistic likelihood false;
+- `seasonForDate`, a hemisphere-aware calendar season helper where December
+  belongs to the following season-year. Seasonal aggregate summaries are not
+  yet emitted; they need a complete boundary-month fetch and tests before
+  they are exposed.
+
+A missing model suffix in a multi-model response is not silently replaced by
+another model's unsuffixed series. Invalid/null/non-numeric values are omitted
+from the mean but counted against coverage; a short series returns null rather
+than a partial value. `daily_units` must match the expected `°C`/`mm` input;
+incompatible units return an explicit status. The UI must show coverage,
+model count, thresholds, period and units alongside any later result.
+
+This implementation is partial: no UI, no Climate API request, no cache and no
+seasonal aggregate is added. `tests/climate_projections.test.js` covers means,
+threshold counts, sums, leap days, missingness, unit errors, model-suffix
+isolation, zero baseline, canonical deltas (2°C = 3.6°F), model range/median,
+hemisphere seasons and capability flags.
+
 ## Sources
 
 - [Open-Meteo Climate API documentation](https://open-meteo.com/en/docs/climate-api), accessed 2026-12-21.
