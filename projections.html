@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Local climate projections | Risky Weather</title>
+    <meta name="description" content="Compare modelled 30-year climate periods for one place. Experimental project, not a forecast for a specific future day.">
+    <link rel="stylesheet" href="style.css">
+    <style>
+        .skip-link { position: absolute; left: -999px; top: 0; background: var(--card); color: var(--text); padding: 10px 14px; z-index: 1000; }
+        .skip-link:focus { left: 10px; }
+        .projection-wrap { width: 100%; max-width: 900px; }
+        .projection-header { max-width: 900px; text-align: left; }
+        .projection-main { max-width: 900px; width: auto; }
+        .projection-section + .projection-section { margin-top: 24px; }
+        .projection-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+        .projection-form input { flex: 1 1 240px; min-height: 44px; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--control-border); background: var(--control-bg); color: var(--control-text); }
+        .projection-form button, .projection-button { min-height: 44px; }
+        .projection-field { margin-top: 16px; }
+        .projection-field label { display: block; font-weight: 600; margin-bottom: 4px; }
+        .projection-field select { min-height: 44px; max-width: 100%; background: var(--control-bg); color: var(--control-text); border: 1px solid var(--control-border); border-radius: 6px; padding: 6px; }
+        #location-results { list-style: none; padding: 0; margin: 10px 0 0; display: flex; flex-direction: column; gap: 6px; }
+        #location-results button { text-align: left; width: 100%; background: var(--control-bg); color: var(--control-text); border: 1px solid var(--control-border); border-radius: 6px; padding: 10px; min-height: 44px; cursor: pointer; }
+        .projection-status { min-height: 1.5em; }
+        .projection-headline { font-weight: 700; font-size: 1.15rem; }
+        .projection-chart { display: grid; gap: 6px; margin-top: 12px; }
+        .projection-bar-row { display: grid; grid-template-columns: minmax(100px, 1fr) 2fr; gap: 8px; align-items: center; font-size: 0.85rem; }
+        .projection-bar-track { position: relative; height: 16px; background: color-mix(in srgb, var(--subtext) 18%, transparent); border-radius: 3px; }
+        .projection-bar-track::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--subtext); }
+        .projection-bar { position: absolute; top: 2px; bottom: 2px; background: var(--highlight); border-radius: 2px; }
+        .projection-bar.negative { background: var(--accent); }
+        .projection-table-wrap { overflow-x: auto; }
+        .projection-table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+        .projection-table caption { text-align: left; margin-bottom: 8px; font-weight: 600; }
+        .projection-table th, .projection-table td { border: 1px solid var(--control-border); padding: 6px 8px; text-align: left; vertical-align: top; }
+        .projection-table thead th { background: color-mix(in srgb, var(--subtext) 12%, var(--card)); }
+        .projection-disclaimer { font-size: 0.9rem; }
+        @media (max-width: 480px) {
+            .projection-bar-row { grid-template-columns: 1fr; gap: 2px; }
+            .projection-table { font-size: 0.82rem; }
+        }
+    </style>
+    <script>
+        (function () {
+            try {
+                var saved = localStorage.getItem('preferred-theme');
+                var dark = saved === 'dark' || ((!saved || saved === 'system') && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+                if (dark) { document.documentElement.setAttribute('data-theme', 'dark'); document.documentElement.style.colorScheme = 'dark'; }
+            } catch (e) {}
+        })();
+    </script>
+</head>
+<body>
+    <a class="skip-link" href="#projection-main" data-i18n="projection.skip">Skip to main content</a>
+    <div class="projection-wrap">
+        <header class="projection-header">
+            <p><a href="index.html" data-i18n="projection.back">Back to the weather comparison</a></p>
+            <h1 data-i18n="projection.title">Local climate projections (experimental)</h1>
+            <p data-i18n="projection.intro">Compare two 30-year periods using downscaled climate models for one location. These are modelled period summaries, not a forecast for a particular future day.</p>
+        </header>
+
+        <main id="projection-main" class="card projection-main">
+            <section class="projection-section" aria-labelledby="projection-location-heading">
+                <h2 id="projection-location-heading" data-i18n="projection.locationHeading">Location</h2>
+                <p data-i18n="projection.locationHelp">Search for a city. Search is only sent when you press Search.</p>
+                <p id="projection-current-location" class="location-badge" role="status" aria-live="polite">—</p>
+                <form id="projection-location-form" class="projection-form">
+                    <div style="flex:1 1 240px;">
+                        <label for="projection-city-input" data-i18n="projection.searchLabel">City search</label>
+                        <input id="projection-city-input" type="search" autocomplete="off" data-i18n-placeholder="projection.searchPlaceholder" placeholder="For example, Ottawa or London" />
+                    </div>
+                    <button id="projection-search-button" type="submit" class="secondary-btn" style="margin-top:0" data-i18n="projection.searchButton">Search</button>
+                </form>
+                <ul id="location-results" aria-label="Search results" data-i18n-aria-label="projection.searchResultsLabel" hidden></ul>
+                <button id="projection-example-button" type="button" class="secondary-btn" data-i18n="projection.useExample">Use example location: Ottawa</button>
+            </section>
+
+            <section class="projection-section" aria-labelledby="projection-settings-heading">
+                <h2 id="projection-settings-heading" data-i18n="projection.settingsHeading">Compare two periods</h2>
+                <p data-i18n="projection.periods">Baseline: 1981–2010. Comparison period: 2011–2040. Same model, same location.</p>
+                <div class="projection-field">
+                    <label for="projection-metric" data-i18n="projection.metricLabel">Climate measure</label>
+                    <select id="projection-metric">
+                        <option value="meanTemperature" data-i18n="projection.metric.meanTemperature">Mean daily temperature</option>
+                        <option value="hotDays" data-i18n="projection.metric.hotDays">Days with daily maximum above 30°C</option>
+                        <option value="warmNights" data-i18n="projection.metric.warmNights">Warm nights with daily minimum above 20°C</option>
+                        <option value="precipitationTotal" data-i18n="projection.metric.precipitationTotal">Total precipitation</option>
+                    </select>
+                </div>
+                <div class="projection-field">
+                    <label for="projection-units" data-i18n="ui.unitsLabel">Measurement units</label>
+                    <select id="projection-units">
+                        <option value="auto" data-i18n="ui.unitsAuto">Automatic (from the selected location)</option>
+                        <option value="metric" data-i18n="ui.unitsMetric">Metric (°C, km/h, mm, cm)</option>
+                        <option value="us" data-i18n="ui.unitsUS">US customary (°F, mph, in)</option>
+                    </select>
+                </div>
+                <button id="projection-load-button" type="button" class="projection-button" data-i18n="projection.loadButton">Show climate projection</button>
+                <p id="projection-status" class="projection-status" role="status" aria-live="polite"></p>
+            </section>
+
+            <section id="projection-results" class="projection-section" aria-labelledby="projection-results-heading" tabindex="-1" hidden>
+                <h2 id="projection-results-heading" tabindex="-1" data-i18n="projection.resultsHeading">Modelled change</h2>
+                <p id="projection-headline" class="projection-headline"></p>
+                <h3 data-i18n="projection.chartHeading">Model changes</h3>
+                <p data-i18n="projection.chartHelp">Bars show the change from the baseline period. Positive values are to the right. The table below has the same values.</p>
+                <div id="projection-chart" class="projection-chart" aria-hidden="true"></div>
+                <h3 data-i18n="projection.tableHeading">Data table</h3>
+                <div class="projection-table-wrap">
+                    <table id="projection-table" class="projection-table">
+                        <caption id="projection-table-caption"></caption>
+                        <thead>
+                            <tr>
+                                <th scope="col" data-i18n="projection.model">Model</th>
+                                <th scope="col" data-i18n="projection.baseline">1981–2010</th>
+                                <th scope="col" data-i18n="projection.future">2011–2040</th>
+                                <th scope="col" data-i18n="projection.change">Change</th>
+                                <th scope="col" data-i18n="projection.coverage">Daily coverage</th>
+                            </tr>
+                        </thead>
+                        <tbody id="projection-table-body"></tbody>
+                    </table>
+                </div>
+                <p data-i18n="projection.coverageNote">Coverage shows the share of expected calendar days with a valid value.</p>
+                <p class="projection-disclaimer" data-i18n="projection.disclaimer">These are climate model projections over 30-year periods. They are not forecasts for a specific date. The range is the spread across model runs, not a probability or confidence interval. The reviewed source does not support global warming level labels, scenario comparison or calibrated probabilities.</p>
+                <p><a href="CLIMATE_PROJECTION_FEASIBILITY.md" data-i18n="projection.source">Source: Open-Meteo Climate API, seven downscaled CMIP6 HighResMIP models. Read the methodology (opens Markdown).</a></p>
+            </section>
+
+            <p style="font-size:0.85rem"><button id="projection-language" type="button" class="secondary-btn" style="margin-top:0">Français</button></p>
+        </main>
+    </div>
+
+    <script src="modules/i18n.js"></script>
+    <script src="modules/location.js"></script>
+    <script src="modules/units.js"></script>
+    <script src="modules/climate_projections.js"></script>
+    <script src="modules/climate_api.js"></script>
+    <script src="modules/climate_page.js"></script>
+</body>
+</html>

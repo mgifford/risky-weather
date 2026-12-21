@@ -58,6 +58,7 @@
     "normalised",
     "precip",
     "prob",
+    "refetches",
     "reflow",
     "synthesised",
     "timezone",

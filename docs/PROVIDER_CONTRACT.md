@@ -16,6 +16,7 @@ only. Checked 2026-12-21 against the code and provider documentation.
 | ipwho.is | `https://ipwho.is/` approximate city lookup. | Optional | Only after the user presses "Approximate from my IP address". Never on page load. | The button action reports an error and suggests city search. No IP address is stored or displayed. |
 | RSS climate-news feeds via public proxies | Feed URLs (for example The Guardian, BBC, Washington Post) fetched through allorigins.win or codetabs.com. | Optional | Only when the climate-news block is selected by the random block or `?blocks=rss`. | A news feed error, isolated to that block. |
 | Climate Action Tracker | `climateactiontracker.org` country pages via the same kind of public proxy. | Optional | Only when the CAT block is selected. | "Rating not available" inside that block. |
+| Open-Meteo Climate API | `https://climate-api.open-meteo.com/v1/climate` for an explicit two-period climate summary on `projections.html`. | Optional and experimental | Only after the user picks a location and presses "Show climate projection" on the separate page. The normal weather page never calls it. | A visible error on the projections page; the weather comparison is unaffected. |
 
 WeatherNext is **not integrated**. The Phase 3A capability and provenance review is in
 [WEATHERNEXT_FEASIBILITY.md](WEATHERNEXT_FEASIBILITY.md); it records the
@@ -47,13 +48,14 @@ is used. Changing the pair requests only the selected two models and never
 requests ensemble members. The forecast cache records the model pair and is
 not shown for a different pair.
 
-The Open-Meteo Climate API is **not integrated**. The Phase 4A source and
-method review is in
-[CLIMATE_PROJECTION_FEASIBILITY.md](CLIMATE_PROJECTION_FEASIBILITY.md). It is
-not in the current request budget: a normal weather page must not call it.
-The review records the documented 7-model HighResMIP coverage, the missing
-scenario/warming-level metadata, weighted request costs and proposed
-time-period method before any client request or UI.
+`projections.html` is the only climate-projection page. Its explicit button
+calls the Open-Meteo Climate API for two periods with the seven documented
+HighResMIP models. No forecast, alert, history, scoring or default weather
+load calls it. The Phase 4A source/method review and 4B contract are in
+[CLIMATE_PROJECTION_FEASIBILITY.md](CLIMATE_PROJECTION_FEASIBILITY.md). They
+record the missing scenario/warming-level metadata and the weighted request
+cost. The UI shows source limits and no warming-level labels. There is no
+summary cache yet; a repeat button click refetches both periods.
 
 Dormant or removed: `api.weather.gc.ca` helpers are still exported but not
 called by the app; `bluesky-likes.js` is not loaded; the GDACS integration was
@@ -71,6 +73,8 @@ used.
    not block the primary request.
 5. Verification is limited to completed local days and grouped by location and
    explicit date range (31 dates per request).
+
+On `projections.html`, a user-selected location plus the explicit load button starts two climate-period requests. This is separate from the weather-page request budget described above.
 
 There is no automatic retry loop for forecast, archive or geocoding errors.
 The two RSS proxies are a bounded fallback path and then a local cache may be
