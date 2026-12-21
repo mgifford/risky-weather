@@ -17,6 +17,7 @@ Reviewed 2026-12-21 after Phase 0 and the Phase 1 reliability changes.
 - [docs/UNITS.md](UNITS.md): display-unit preference, conversion rules and test coverage.
 - [design-tokens.md](../design-tokens.md): token roles, measured contrast, theme preference and media queries (partial 2A foundation).
 - [docs/WEATHERNEXT_FEASIBILITY.md](WEATHERNEXT_FEASIBILITY.md): Phase 3A provider/model provenance and WeatherNext access feasibility, with unknowns and no integration.
+- [docs/CLIMATE_PROJECTION_FEASIBILITY.md](CLIMATE_PROJECTION_FEASIBILITY.md): Phase 4A climate-source/method review, supported time-period comparison candidate and unsupported global warming levels.
 
 ## Historical, retained for provenance
 

@@ -87,6 +87,8 @@ The verification contract is in
   [docs/WEATHERNEXT_FEASIBILITY.md](docs/WEATHERNEXT_FEASIBILITY.md) for the
   verified access limits and unknowns. The four existing model IDs, coverage
   and fallback policy live in the `modules/model_registry.js` registry.
+- Local climate projections have completed a Phase 4A source/method review, not
+  an implementation. See [docs/CLIMATE_PROJECTION_FEASIBILITY.md](docs/CLIMATE_PROJECTION_FEASIBILITY.md): time-period comparisons are the candidate first mode; global warming levels are not supported by the reviewed provider.
 
 Risky Weather is not fully WCAG 2.2 AA compliant. See
 [ACCESSIBILITY.md](./ACCESSIBILITY.md) for the statement and known gaps.
