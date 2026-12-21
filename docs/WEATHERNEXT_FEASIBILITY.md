@@ -51,6 +51,17 @@ adapter or UI has been added. Baseline `main`:
 - Existing code: `modules/api.js`, `modules/verification.js`,
   `modules/battles.js`, `modules/scenario.js`, `modules/ui.js`.
 
+
+## MetNet-3 is separate
+
+The MetNet-3 link in #10 is not WeatherNext. Google Research's 2023 blog
+describes MetNet-3 as an earlier Google Research/DeepMind model for
+high-resolution predictions up to 24 hours ahead (precipitation, surface
+temperature, wind and dew point) available in Google products. No public
+browser API operated for this project was identified in this review, and it
+was not smoke-tested. It must not be described as WeatherNext, a language
+model, or an interchangeable provider forecast.
+
 ## Existing model provenance
 
 The app requests `precipitation_probability_max` as a maximum of hourly values.
