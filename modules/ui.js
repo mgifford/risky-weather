@@ -80,8 +80,24 @@ const UI = (() => {
         return el;
     }
 
-    function formatMetricValue(value, digits = 1) {
-        return Number.isFinite(value) ? value.toFixed(digits) : 'Not scored';
+    function formatMetricValue(value, unit = null, digits = 1) {
+        if (!Number.isFinite(value)) return 'Not scored';
+        if (unit && typeof Units !== 'undefined') return Units.formatMetricValue(value, unit, digits);
+        return value.toFixed(digits);
+    }
+
+    function formatMetricDifference(value, unit, digits = 1) {
+        if (!Number.isFinite(value)) return 'Not scored';
+        if (unit && typeof Units !== 'undefined') return Units.formatMetricDifference(value, unit, digits);
+        return value.toFixed(digits);
+    }
+
+    function displayMetricUnit(unit) {
+        if (typeof Units !== 'undefined') {
+            if (unit === '°C') return Units.isUS() ? '°F' : '°C';
+            if (unit === 'mm') return Units.isUS() ? 'in' : 'mm';
+        }
+        return unit;
     }
 
     function buildVerificationDayDetails(result) {
@@ -122,14 +138,14 @@ const UI = (() => {
             if (!metric) continue;
             const row = makeElement('tr');
             row.appendChild(makeElement('th', {
-                text: `${metric.label} (${metric.unit})`,
+                text: `${metric.label} (${displayMetricUnit(metric.unit)})`,
                 attrs: { scope: 'row' }
             }));
-            row.appendChild(makeElement('td', { text: formatMetricValue(metric.actual) }));
-            row.appendChild(makeElement('td', { text: formatMetricValue(metric.predictions.A) }));
-            row.appendChild(makeElement('td', { text: formatMetricValue(metric.errors.A) }));
-            row.appendChild(makeElement('td', { text: formatMetricValue(metric.predictions.B) }));
-            row.appendChild(makeElement('td', { text: formatMetricValue(metric.errors.B) }));
+            row.appendChild(makeElement('td', { text: formatMetricValue(metric.actual, metric.unit) }));
+            row.appendChild(makeElement('td', { text: formatMetricValue(metric.predictions.A, metric.unit) }));
+            row.appendChild(makeElement('td', { text: formatMetricDifference(metric.errors.A, metric.unit) }));
+            row.appendChild(makeElement('td', { text: formatMetricValue(metric.predictions.B, metric.unit) }));
+            row.appendChild(makeElement('td', { text: formatMetricDifference(metric.errors.B, metric.unit) }));
             let closerText = 'Not compared';
             if (metric.closer === 'A') closerText = result.models.A.name;
             else if (metric.closer === 'B') closerText = result.models.B.name;
@@ -141,7 +157,7 @@ const UI = (() => {
         wrap.appendChild(table);
 
         wrap.appendChild(makeElement('p', {
-            text: 'Errors are absolute differences in the metric unit (temperature in °C, precipitation amount in mm). “Not scored” means a prediction or observation was missing or invalid — it is not zero error. Only days with a valid value for both models are compared; a missing value is never treated as a loss.'
+            text: `Errors are absolute differences in the displayed metric unit (temperature in ${displayMetricUnit('°C')}, precipitation amount in ${displayMetricUnit('mm')}). “Not scored” means a prediction or observation was missing or invalid — it is not zero error. Only days with a valid value for both models are compared; a missing value is never treated as a loss.`
         }));
 
         const probA = Number.isFinite(result.probability?.A) ? `${result.probability.A}%` : 'not available';
@@ -223,13 +239,13 @@ const UI = (() => {
                 grid.style.gridTemplateColumns = '1fr 1fr';
                 grid.style.gap = '8px 12px';
                 const avgHigh = document.createElement('div');
-                avgHigh.textContent = `${I18n.t('ui.avgHigh')}: ${isNaN(data.avgHigh) ? '—' : Math.round(data.avgHigh)}°`;
+                avgHigh.textContent = `${I18n.t('ui.avgHigh')}: ${isNaN(data.avgHigh) ? '—' : Units.formatTemp(data.avgHigh)}`;
                 const avgLow = document.createElement('div');
-                avgLow.textContent = `${I18n.t('ui.avgLow')}: ${isNaN(data.avgLow) ? '—' : Math.round(data.avgLow)}°`;
+                avgLow.textContent = `${I18n.t('ui.avgLow')}: ${isNaN(data.avgLow) ? '—' : Units.formatTemp(data.avgLow)}`;
                 const recHigh = document.createElement('div');
-                recHigh.textContent = `${I18n.t('ui.recordHigh')}: ${isNaN(data.recHigh) ? '—' : Math.round(data.recHigh)}°`;
+                recHigh.textContent = `${I18n.t('ui.recordHigh')}: ${isNaN(data.recHigh) ? '—' : Units.formatTemp(data.recHigh)}`;
                 const recLow = document.createElement('div');
-                recLow.textContent = `${I18n.t('ui.recordLow')}: ${isNaN(data.recLow) ? '—' : Math.round(data.recLow)}°`;
+                recLow.textContent = `${I18n.t('ui.recordLow')}: ${isNaN(data.recLow) ? '—' : Units.formatTemp(data.recLow)}`;
                 grid.appendChild(avgHigh);
                 grid.appendChild(avgLow);
                 grid.appendChild(recHigh);
@@ -456,6 +472,10 @@ const UI = (() => {
          */
         renderSevenDay(dailyData, modelA, modelB, provenance = null) {
             const times = Array.isArray(dailyData?.time) ? dailyData.time : [];
+            const caption = document.getElementById('seven-day-caption');
+            if (caption && typeof Units !== 'undefined') {
+                caption.textContent = `Seven-day model comparison. The percentage is the maximum hourly precipitation probability for that local day, not a whole-day chance of precipitation. Temperatures are in ${Units.label('temperature')}; precipitation amounts in ${Units.label('precip')}; snowfall in ${Units.label('snow')}.`;
+            }
             const nameA = (ELEMENTS.labelA && ELEMENTS.labelA.textContent.trim()) || modelA;
             const nameB = (ELEMENTS.labelB && ELEMENTS.labelB.textContent.trim()) || modelB;
             const provenanceByDate = provenance?.byDate || {};
@@ -608,7 +628,7 @@ const UI = (() => {
             const windText = Calculations.formatWind(wind, gusts);
             
             if (typeof precipAmount === 'number' && Number.isFinite(precipAmount)) {
-                parts.push(`💧 ${precipAmount.toFixed(1)} mm precipitation`);
+                parts.push(`💧 ${Units.formatPrecip(precipAmount)} precipitation`);
             }
             if (snowText) parts.push(`❄️ ${snowText}`);
             if (windText) parts.push(`💨 ${windText}`);
@@ -779,6 +799,7 @@ const UI = (() => {
                 user_loc_v6: 'Your saved location (city, latitude, longitude)',
                 history_v7: 'Up to 31 collection dates per location of normalized forecast snapshots',
                 verifications_v7: 'Verification results, keyed by record and valid date',
+                app_units: 'Measurement unit preference (auto, metric or US customary)',
                 migration_v7: 'Timestamp and note about legacy v6 data migration',
                 forecast_cache_v1: 'Last successful forecast/current response per location with retrieval time; shown only after a failed refresh and marked stale',
                 history_v6: 'Legacy v6 forecasts — retained but marked unverified and not scored',
@@ -791,7 +812,7 @@ const UI = (() => {
                 allKeys = Object.keys(localStorage).filter(key =>
                     Object.prototype.hasOwnProperty.call(description, key) ||
                     key.startsWith('riskyWeather:') || key === 'preferred-theme' ||
-                    key === 'app_language'
+                    key === 'app_language' || key === 'app_units'
                 ).sort();
                 allKeys.forEach(key => { approximateBytes += (localStorage.getItem(key) || '').length; });
             } catch (error) {
@@ -1110,15 +1131,15 @@ const UI = (() => {
             const monthStats = normals.month || {};
             const prevMonthStats = monthStats.previous || {};
 
-            const fmtTemp = (value) => (value == null || Number.isNaN(value)) ? '—' : `${Math.round(value)}°`;
+            const fmtTemp = (value) => (value == null || Number.isNaN(value)) ? '—' : Units.formatTemp(value);
             const diffLabel = (actual, baseline) => {
                 if (actual == null || baseline == null || Number.isNaN(actual) || Number.isNaN(baseline)) {
                     return `<span style="color: var(--subtext);">${I18n.t('ui.noRecentData')}</span>`;
                 }
-                const delta = Math.round(actual - baseline);
-                if (delta === 0) return `<span style="color: var(--subtext);">${I18n.t('ui.atAverage')}</span>`;
-                if (delta > 0) return `<span style="color: var(--accent);">${I18n.t('ui.deltaWarmer', delta)}</span>`;
-                return `<span style="color: var(--highlight);">${I18n.t('ui.deltaCooler', Math.abs(delta))}</span>`;
+                const delta = actual - baseline;
+                if (Math.round(delta) === 0) return `<span style="color: var(--subtext);">${I18n.t('ui.atAverage')}</span>`;
+                if (delta > 0) return `<span style="color: var(--accent);">${I18n.t('ui.deltaWarmer', Units.formatTempDelta(delta, 1))}</span>`;
+                return `<span style="color: var(--highlight);">${I18n.t('ui.deltaCooler', Units.formatTempDelta(Math.abs(delta), 1))}</span>`;
             };
 
             const monthName = (m) => {
@@ -1410,9 +1431,9 @@ const UI = (() => {
                 for (const key of ['tempMax', 'tempMin', 'precipAmount']) {
                     const m = summary.metrics[key];
                     const tr = makeElement('tr');
-                    tr.appendChild(makeElement('th', { text: `${m.label} (${m.unit})`, attrs: { scope: 'row' } }));
-                    tr.appendChild(makeElement('td', { text: m.count > 0 ? `${formatMetricValue(m.a)} ${m.unit}` : 'Not scored' }));
-                    tr.appendChild(makeElement('td', { text: m.count > 0 ? `${formatMetricValue(m.b)} ${m.unit}` : 'Not scored' }));
+                    tr.appendChild(makeElement('th', { text: `${m.label} (${displayMetricUnit(m.unit)})`, attrs: { scope: 'row' } }));
+                    tr.appendChild(makeElement('td', { text: m.count > 0 ? formatMetricDifference(m.a, m.unit) : 'Not scored' }));
+                    tr.appendChild(makeElement('td', { text: m.count > 0 ? formatMetricDifference(m.b, m.unit) : 'Not scored' }));
                     tr.appendChild(makeElement('td', { text: String(m.count) }));
                     tr.appendChild(makeElement('td', { text: String(m.excluded) }));
                     stb.appendChild(tr);
@@ -1444,8 +1465,8 @@ const UI = (() => {
                     for (const bucket of m.byLead) {
                         const tr = makeElement('tr');
                         tr.appendChild(makeElement('th', { text: String(bucket.leadDays), attrs: { scope: 'row' } }));
-                        tr.appendChild(makeElement('td', { text: `${formatMetricValue(bucket.a)} ${m.unit}` }));
-                        tr.appendChild(makeElement('td', { text: `${formatMetricValue(bucket.b)} ${m.unit}` }));
+                        tr.appendChild(makeElement('td', { text: formatMetricDifference(bucket.a, m.unit) }));
+                        tr.appendChild(makeElement('td', { text: formatMetricDifference(bucket.b, m.unit) }));
                         tr.appendChild(makeElement('td', { text: String(bucket.count) }));
                         tb.appendChild(tr);
                     }
@@ -1555,9 +1576,9 @@ const UI = (() => {
 
             // Temperature
             if (temp !== null && temp !== undefined) {
-                tempEl.textContent = `${Math.round(temp)}°${units === 'fahrenheit' ? 'F' : 'C'}`;
+                tempEl.textContent = Units.formatTemp(temp);
             } else {
-                tempEl.textContent = '--°';
+                tempEl.textContent = '--';
             }
 
             // Weather icon and description
@@ -1570,10 +1591,9 @@ const UI = (() => {
             let details = [];
             
             if (feelsLike !== null && feelsLike !== undefined) {
-                const feelsLikeRounded = Math.round(feelsLike);
-                const tempDiff = Math.abs(feelsLikeRounded - Math.round(temp));
+                const tempDiff = Math.abs(feelsLike - temp);
                 if (tempDiff >= 3) {
-                    details.push(`${I18n.t('ui.feelsLike') || 'Feels like'} ${feelsLikeRounded}°${units === 'fahrenheit' ? 'F' : 'C'}`);
+                    details.push(`${I18n.t('ui.feelsLike') || 'Feels like'} ${Units.formatTemp(feelsLike)}`);
                 }
             }
             
@@ -1582,13 +1602,11 @@ const UI = (() => {
             }
             
             if (wind !== null && wind !== undefined && wind > 0) {
-                const windUnit = units === 'fahrenheit' ? 'mph' : 'km/h';
-                details.push(`${I18n.t('ui.wind') || 'Wind'}: ${Math.round(wind)} ${windUnit}`);
+                details.push(`${I18n.t('ui.wind') || 'Wind'}: ${Units.formatSpeed(wind)}`);
             }
             
             if (precip !== null && precip !== undefined && precip > 0) {
-                const precipUnit = units === 'fahrenheit' ? 'in' : 'mm';
-                details.push(`${I18n.t('ui.precipitation') || 'Precipitation'}: ${precip.toFixed(1)} ${precipUnit}`);
+                details.push(`${I18n.t('ui.precipitation') || 'Precipitation'}: ${Units.formatPrecip(precip)}`);
             }
 
             // Add source indicator
@@ -1630,9 +1648,9 @@ const UI = (() => {
 
             // Temperature
             if (temp !== null && temp !== undefined) {
-                tempEl.textContent = `${Math.round(temp)}°${units === 'fahrenheit' ? 'F' : 'C'}`;
+                tempEl.textContent = Units.formatTemp(temp);
             } else {
-                tempEl.textContent = '--°';
+                tempEl.textContent = '--';
             }
 
             // Weather icon and description
@@ -1645,10 +1663,9 @@ const UI = (() => {
             let details = [];
             
             if (feelsLike !== null && feelsLike !== undefined) {
-                const feelsLikeRounded = Math.round(feelsLike);
-                const tempDiff = Math.abs(feelsLikeRounded - Math.round(temp));
+                const tempDiff = Math.abs(feelsLike - temp);
                 if (tempDiff >= 3) {
-                    details.push(`${I18n.t('ui.feelsLike') || 'Feels like'} ${feelsLikeRounded}°${units === 'fahrenheit' ? 'F' : 'C'}`);
+                    details.push(`${I18n.t('ui.feelsLike') || 'Feels like'} ${Units.formatTemp(feelsLike)}`);
                 }
             }
             
@@ -1657,13 +1674,11 @@ const UI = (() => {
             }
             
             if (wind !== null && wind !== undefined && wind > 0) {
-                const windUnit = units === 'fahrenheit' ? 'mph' : 'km/h';
-                details.push(`${I18n.t('ui.wind') || 'Wind'}: ${Math.round(wind)} ${windUnit}`);
+                details.push(`${I18n.t('ui.wind') || 'Wind'}: ${Units.formatSpeed(wind)}`);
             }
             
             if (precip !== null && precip !== undefined && precip > 0) {
-                const precipUnit = units === 'fahrenheit' ? 'in' : 'mm';
-                details.push(`${I18n.t('ui.precipitation') || 'Precipitation'}: ${precip.toFixed(1)} ${precipUnit}`);
+                details.push(`${I18n.t('ui.precipitation') || 'Precipitation'}: ${Units.formatPrecip(precip)}`);
             }
 
             detailsEl.textContent = '';

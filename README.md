@@ -23,7 +23,10 @@ There is no build step, server application, account or API key.
   GEM Regional, ECMWF IFS and GFS as selected by location. GEM Global (same
   model at coarser resolution) is a labelled fallback for missing GEM Regional
   fields.
-- Model spread in °C and percentage points, labelled as spread rather than a
+- A persisted measurement-unit preference (Automatic, Metric or US customary)
+  with display-only conversions; canonical data and scoring stay in SI units.
+  See [docs/UNITS.md](docs/UNITS.md).
+- Model spread in °C or °F and percentage points, labelled as spread rather than a
   confidence or probability.
 - Maximum hourly precipitation probability from Open-Meteo, explained as the
   probability of more than 0.1 mm in the preceding hour, not as a whole-day

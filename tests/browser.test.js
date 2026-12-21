@@ -671,3 +671,100 @@ test('a French URL language applies the new location and privacy strings on firs
   assert.match(text.privacy, /Confidentialité, localisation et données enregistrées/);
   assert.match(text.choices, /Rien ne demande la localisation de votre appareil/);
 });
+
+test('unit preference: auto is metric outside the US; an explicit US choice persists with no refetch or history change', async t => {
+  const { server, port } = await startStaticServer();
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); server.close(); });
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await context.newPage();
+  const requests = [];
+  page.on('request', request => {
+    try {
+      const requestUrl = new URL(request.url());
+      if (requestUrl.hostname !== '127.0.0.1') requests.push(requestUrl.hostname + requestUrl.pathname);
+    } catch (error) {}
+  });
+  await installRoutes(page);
+  const url = `http://127.0.0.1:${port}${PREFIX}?lat=51.5074&lon=-0.1278&blocks=education`;
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+
+  const before = await page.evaluate(() => ({
+    select: document.getElementById('unit-system-select').value,
+    today: document.getElementById('val-model-a').textContent,
+    caption: document.getElementById('seven-day-caption').textContent,
+    history: localStorage.getItem('history_v7'),
+    verifications: localStorage.getItem('verifications_v7')
+  }));
+  assert.equal(before.select, 'auto');
+  assert.match(before.today, /°C/);
+  assert.match(before.caption, /°C/);
+  const requestCountBeforeSwitch = requests.length;
+
+  await page.selectOption('#unit-system-select', 'us');
+  await page.waitForFunction(() => document.getElementById('val-model-a').textContent.includes('°F'), null, { timeout: 15000 });
+  const after = await page.evaluate(() => ({
+    today: document.getElementById('val-model-a').textContent,
+    current: document.getElementById('current-temp').textContent,
+    caption: document.getElementById('seven-day-caption').textContent,
+    preference: localStorage.getItem('app_units'),
+    history: localStorage.getItem('history_v7'),
+    verifications: localStorage.getItem('verifications_v7'),
+    select: document.getElementById('unit-system-select').value
+  }));
+  assert.match(after.today, /45°F/);
+  assert.match(after.current, /48°F/);
+  assert.match(after.caption, /°F/);
+  assert.equal(after.select, 'us');
+  assert.equal(after.preference, 'us');
+  assert.equal(requests.length, requestCountBeforeSwitch, 'changing units must not request weather again');
+  assert.equal(after.history, before.history, 'changing units must not overwrite forecast history');
+  assert.equal(after.verifications, before.verifications, 'changing units must not alter verification data');
+
+  const verification = await page.evaluate(() => {
+    UI.renderRealityCheck({
+      date: '2026-01-01', savedDate: '2025-12-31', collectedAt: '2025-12-31T12:00:00Z', leadDays: 1,
+      models: { A: { id: 'a', name: 'A' }, B: { id: 'b', name: 'B' } },
+      metrics: {
+        tempMax: { label: 'Daily maximum temperature', unit: '°C', actual: 20, predictions: { A: 15, B: 25 }, errors: { A: 5, B: 5 }, closer: 'tie' },
+        tempMin: { label: 'Daily minimum temperature', unit: '°C', actual: 10, predictions: { A: 10, B: 12 }, errors: { A: 0, B: 2 }, closer: 'A' },
+        precipAmount: { label: 'Total precipitation amount', unit: 'mm', actual: 25.4, predictions: { A: 38.1, B: 12.7 }, errors: { A: 12.7, B: 12.7 }, closer: 'tie' }
+      },
+      probability: { A: 20, B: 50, semantics: 'Not a whole-day probability.' },
+      observation: { source: { provider: 'fixture', dataKind: 'reanalysis', fetchedAt: '2026-01-02T00:00:00Z' } }
+    });
+    return document.getElementById('reality-content').textContent;
+  });
+  assert.match(verification, /68\.0 °F/);
+  assert.match(verification, /9\.0 °F/);
+  assert.match(verification, /1\.0 in/);
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+  const reloaded = await page.evaluate(() => ({
+    select: document.getElementById('unit-system-select').value,
+    today: document.getElementById('val-model-a').textContent
+  }));
+  assert.equal(reloaded.select, 'us');
+  assert.match(reloaded.today, /°F/);
+});
+
+test('unit preference: automatic uses the selected US country metadata', async t => {
+  const { server, port } = await startStaticServer();
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); server.close(); });
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await context.newPage();
+  await installRoutes(page);
+  await page.goto(`http://127.0.0.1:${port}${PREFIX}?lat=40.7128&lon=-74.006&city=New%20York&cc=US&blocks=education`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+  const text = await page.evaluate(() => ({
+    select: document.getElementById('unit-system-select').value,
+    today: document.getElementById('val-model-a').textContent,
+    source: document.getElementById('location-source').textContent
+  }));
+  assert.equal(text.select, 'auto');
+  assert.match(text.source, /Shared link location/);
+  assert.match(text.today, /°F/);
+});

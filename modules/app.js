@@ -6,6 +6,11 @@
 const App = (() => {
     let currentConfig = null;
     let currentSelection = null;
+    let lastRendered = {
+        forecastData: null, forecastConfig: null, currentData: null,
+        normals: null, normalsHigh: null, normalsLow: null,
+        overrides: null, lat: null, lon: null
+    };
 
     let activeRequestId = 0;
     let activeAbortController = null;
@@ -45,6 +50,7 @@ const App = (() => {
         });
 
         wireLocationControls();
+        wireUnitPreference();
 
         UI.setStatus(I18n.t('status.checkingHistory'));
         const notices = parsedUrl.notices.slice();
@@ -101,6 +107,63 @@ const App = (() => {
         if (storageIssue && !storageIssue.persistent) {
             UI.setLocationNotice('This browser is blocking local storage. The app will work for this visit only; location and forecast history will not be remembered.');
         }
+    }
+
+    function wireUnitPreference() {
+        const select = document.getElementById('unit-system-select');
+        if (!select) return;
+        select.value = Units.getPreference();
+        select.addEventListener('change', () => {
+            Units.setPreference(select.value);
+            Units.setActiveSystem(Units.getPreference(), currentSelection ? currentSelection.countryCode : null);
+            rerenderForUnits();
+            const label = select.options[select.selectedIndex]?.textContent || select.value;
+            const message = `Display units: ${label}. Data, scores and saved forecasts are unchanged.`;
+            UI.setStatus(message);
+            UI.announce(message);
+        });
+    }
+
+    /**
+     * Re-render from already-fetched data after a display-unit change. This
+     * deliberately does not call API, save forecast history or verification.
+     */
+    function rerenderForUnits() {
+        if (lastRendered.forecastData && lastRendered.forecastConfig) {
+            renderForecast(lastRendered.forecastData, lastRendered.forecastConfig, false);
+        }
+        if (lastRendered.currentData) {
+            UI.renderCurrentConditions(
+                lastRendered.currentData, currentConfig.nameA, currentConfig.nameB,
+                currentConfig.units, currentConfig.isCanada
+            );
+        }
+        if (lastRendered.normals) {
+            UI.renderHistoricalNormals(lastRendered.normals, lastRendered.normalsHigh, lastRendered.normalsLow);
+        }
+        if (lastRendered.overrides) {
+            try {
+                const actions = Actions.getActions(
+                    lastRendered.forecastData,
+                    { lat: lastRendered.lat, lon: lastRendered.lon },
+                    lastRendered.overrides
+                );
+                if (actions && actions.length > 0) {
+                    UI.renderActionsPanel(
+                        actions, { lat: lastRendered.lat, lon: lastRendered.lon },
+                        lastRendered.overrides.mode || 'real'
+                    );
+                }
+            } catch (error) {
+                console.warn('Could not update action text for display units:', error);
+            }
+        }
+        Promise.resolve(UI.renderBattleHistory())
+            .then(() => {
+                const summary = Battles.getSummary();
+                if (summary.latest) UI.renderRealityCheck(summary.latest);
+            })
+            .catch(error => console.warn('Could not refresh verification units:', error));
     }
 
     /**
@@ -393,6 +456,12 @@ const App = (() => {
         const country = picked.country || '';
         const locationKey = Verification.locationKey(lat, lon);
         currentSelection = picked;
+        lastRendered = {
+            forecastData: null, forecastConfig: null, currentData: null,
+            normals: null, normalsHigh: null, normalsLow: null,
+            overrides: null, lat, lon
+        };
+        Units.setActiveSystem(Units.getPreference(), picked.countryCode);
         let latestCurrentData = null;
 
         // A newer selection or navigation aborts this request stream. Request
@@ -437,6 +506,7 @@ const App = (() => {
             if (isStale()) return;
             if (currentData) {
                 latestCurrentData = currentData;
+                lastRendered.currentData = currentData;
                 UI.renderCurrentConditions(currentData, config.nameA, config.nameB, config.units, config.isCanada);
             }
         } catch (currentError) {
@@ -469,6 +539,9 @@ const App = (() => {
             }
 
             const todayData = renderForecast(forecastData, config);
+            lastRendered.forecastData = forecastData;
+            lastRendered.forecastConfig = config;
+            lastRendered.overrides = overrides;
             if (!simulation) {
                 // Keep a last-known response for this normalized location. It is
                 // shown only after a failed refresh, always with its timestamp
@@ -520,6 +593,9 @@ const App = (() => {
                     const todayHigh = (todayData.tempMaxA + todayData.tempMaxB) / 2;
                     const todayLow = (todayData.tempMinA + todayData.tempMinB) / 2;
                     
+                    lastRendered.normals = normals;
+                    lastRendered.normalsHigh = todayHigh;
+                    lastRendered.normalsLow = todayLow;
                     UI.renderHistoricalNormals(normals, todayHigh, todayLow);
                 }
             } catch (histError) {
@@ -532,9 +608,13 @@ const App = (() => {
             let showedCache = false;
             if (cached && cached.forecast) {
                 try {
-                    renderForecast(cached.forecast, config);
+                    renderForecast(cached.forecast, config, false);
+                    lastRendered.forecastData = cached.forecast;
+                    lastRendered.forecastConfig = config;
+                    lastRendered.overrides = overrides;
                     if (cached.current) {
                         latestCurrentData = cached.current;
+                        lastRendered.currentData = cached.current;
                         UI.renderCurrentConditions(cached.current, config.nameA, config.nameB, config.units, config.isCanada);
                     }
                     const savedMs = Date.parse(cached.savedAt);
@@ -633,7 +713,7 @@ const App = (() => {
     /**
      * Render forecast data to UI
      */
-    function renderForecast(data, config) {
+    function renderForecast(data, config, announce = true) {
         const daily = data.daily;
 
         // Today's forecast - extract all weather data
@@ -661,9 +741,11 @@ const App = (() => {
         // 7-day forecast
         UI.renderSevenDay(daily, config.modelA, config.modelB, data.provenance || null);
 
-        const loadedMsg = I18n.t('status.weatherLoaded');
-        UI.setStatus(loadedMsg);
-        UI.announce(loadedMsg + " for " + config.city);
+        if (announce) {
+            const loadedMsg = I18n.t('status.weatherLoaded');
+            UI.setStatus(loadedMsg);
+            UI.announce(loadedMsg + " for " + (config.city || currentSelection && currentSelection.displayName || 'this location'));
+        }
         
         return todayData; // Return for historical normals comparison
     }

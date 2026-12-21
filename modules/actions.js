@@ -4,6 +4,9 @@
  */
 
 const Actions = (() => {
+    const displayTemp = value => typeof Units !== 'undefined' ? Units.formatTemp(value) : `${Math.round(value)}°C`;
+    const displaySnow = value => typeof Units !== 'undefined' ? Units.formatSnow(value, 1) : `${Math.round(value)} cm`;
+    const displayPrecip = value => typeof Units !== 'undefined' ? Units.formatPrecip(value, 0) : `${Math.round(value)} mm`;
     const STORAGE_PREFIX = 'riskyWeather:dismissedActions';
     const STORAGE_SCENARIO_PREFIX = 'riskyWeather:scenarioMode';
 
@@ -109,8 +112,8 @@ const Actions = (() => {
                 id: generateActionId('heat', 'tropicalNight', forecastData),
                 type: 'heat',
                 title: '🌴 Tropical night precautions',
-                description: 'Minimum temperature will stay above 20°C. Consider a DIY swamp cooler (cold water + fan in small rooms) or ensure AC is ready.',
-                why: `Overnight low ${Math.round(tminOvernight)}°C is a tropical night`,
+                description: `Minimum temperature will stay above ${displayTemp(20)}. Consider a DIY swamp cooler (cold water + fan in small rooms) or ensure AC is ready.`,
+                why: `Overnight low ${displayTemp(tminOvernight)} is a tropical night`,
                 timeframe: 'Tonight and early morning',
                 severity: 'important',
                 dismissTTLHours: DISMISSAL_TTLS.heat,
@@ -125,7 +128,7 @@ const Actions = (() => {
                 type: 'cooling',
                 title: 'Keep windows closed and run AC',
                 description: 'High temperatures expected. Keep windows closed and use air conditioning to manage heat.',
-                why: `Outdoor temperature is ${Math.round(temp)}°C`,
+                why: `Outdoor temperature is ${displayTemp(temp)}`,
                 severity: 'important',
                 dismissTTLHours: DISMISSAL_TTLS.cooling,
                 remindLaterTTLHours: REMIND_LATER_TTLS.cooling
@@ -136,7 +139,7 @@ const Actions = (() => {
                 type: 'cooling',
                 title: 'Open windows tonight to cool the house',
                 description: 'Perfect conditions for natural ventilation. Cool, dry air is ideal for airing out the house.',
-                why: `Temperature ${Math.round(temp)}°C and humidity ${Math.round(humidity)}% are comfortable`,
+                why: `Temperature ${displayTemp(temp)} and humidity ${Math.round(humidity)}% are comfortable`,
                 timeframe: 'Tonight',
                 severity: 'info',
                 dismissTTLHours: DISMISSAL_TTLS.cooling,
@@ -149,7 +152,7 @@ const Actions = (() => {
                 type: 'cooling',
                 title: 'Run dehumidifier tonight',
                 description: 'Temperature is cool but humidity is elevated. Running a dehumidifier will improve comfort.',
-                why: `Temperature ${Math.round(temp)}°C and humidity ${Math.round(humidity)}% suggests moisture management`,
+                why: `Temperature ${displayTemp(temp)} and humidity ${Math.round(humidity)}% suggests moisture management`,
                 timeframe: 'Tonight',
                 severity: 'info',
                 dismissTTLHours: DISMISSAL_TTLS.cooling
@@ -163,7 +166,7 @@ const Actions = (() => {
                 type: 'snow',
                 title: '❄️ Time to shovel the snow?',
                 description: 'Significant snow accumulation is forecast. Plan to shovel now or monitor timing for best conditions.',
-                why: `${Math.round(snow24h)}cm of snow expected in next 24 hours`,
+                why: `${displaySnow(snow24h)} of snow expected in next 24 hours`,
                 timeframe: 'Next 12-24 hours',
                 severity: 'urgent',
                 dismissTTLHours: DISMISSAL_TTLS.snow,
@@ -176,7 +179,7 @@ const Actions = (() => {
                 type: 'snow',
                 title: 'Wait to shovel',
                 description: `Light snow is forecast but warming follows. Waiting may reduce shoveling effort.${note}`,
-                why: `${Math.round(snow24h)}cm snow expected but warming to ${Math.round(tminOvernight)}°C overnight`,
+                why: `${displaySnow(snow24h)} snow expected but warming to ${displayTemp(tminOvernight)} overnight`,
                 timeframe: 'Next 24 hours',
                 severity: 'important',
                 dismissTTLHours: DISMISSAL_TTLS.snow
@@ -203,7 +206,7 @@ const Actions = (() => {
                 type: 'roads',
                 title: '⚠️ Slippery roads - freeze-thaw cycle',
                 description: 'Freeze-thaw with precipitation can create black ice and slick surfaces. Use caution.',
-                why: `Temperature cycle ${Math.round(tminOvernight)}°C → ${Math.round(tmaxDay)}°C with ${rain48h >= 5 ? Math.round(rain48h) + 'mm rain' : Math.round(snow24h) + 'cm snow'} increases black ice risk`,
+                why: `Temperature cycle ${displayTemp(tminOvernight)} → ${displayTemp(tmaxDay)} with ${rain48h >= 5 ? displayPrecip(rain48h) + ' rain' : displaySnow(snow24h) + ' snow'} increases black ice risk`,
                 timeframe: 'Until roads clear',
                 severity: 'important',
                 dismissTTLHours: DISMISSAL_TTLS.roads
@@ -219,7 +222,7 @@ const Actions = (() => {
                     type: 'watering',
                     title: '💧 Have you watered the plants?',
                     description: 'Hot, dry conditions with minimal recent or forecast rain. Plants need water.',
-                    why: `Temperature ${Math.round(temp)}°C, only ${Math.round(recentRain)}mm rain in past 3 days, and less than 5mm expected next 48h`,
+                    why: `Temperature ${displayTemp(temp)}, only ${displayPrecip(recentRain)} rain in past 3 days, and less than ${displayPrecip(5)} expected next 48h`,
                     timeframe: 'Early morning preferred',
                     severity: 'info',
                     dismissTTLHours: DISMISSAL_TTLS.watering,
@@ -234,7 +237,7 @@ const Actions = (() => {
                 type: 'watering',
                 title: 'Skip watering for now',
                 description: 'Significant rain is forecast. Hold off on watering to avoid overwatering.',
-                why: `${Math.round(rain48h)}mm of rain expected in next 48 hours`,
+                why: `${displayPrecip(rain48h)} of rain expected in next 48 hours`,
                 timeframe: 'Next 48 hours',
                 severity: 'info',
                 dismissTTLHours: DISMISSAL_TTLS.watering
