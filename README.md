@@ -85,7 +85,8 @@ The verification contract is in
   [docs/CLIMATE_ESTIMATES.md](./docs/CLIMATE_ESTIMATES.md).
 - WeatherNext remains a research candidate, not an integrated model. See
   [docs/WEATHERNEXT_FEASIBILITY.md](docs/WEATHERNEXT_FEASIBILITY.md) for the
-  verified access limits and unknowns.
+  verified access limits and unknowns. The four existing model IDs, coverage
+  and fallback policy live in the `modules/model_registry.js` registry.
 
 Risky Weather is not fully WCAG 2.2 AA compliant. See
 [ACCESSIBILITY.md](./ACCESSIBILITY.md) for the statement and known gaps.

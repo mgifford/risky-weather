@@ -21,6 +21,22 @@ WeatherNext is **not integrated**. The Phase 3A capability and provenance review
 [WEATHERNEXT_FEASIBILITY.md](WEATHERNEXT_FEASIBILITY.md); it records the
 separate Open-Meteo ensemble endpoint, costs and unknowns before any adapter.
 
+## Model registry and selection
+
+`modules/model_registry.js` is the single metadata source for the four model
+IDs the app can request: `gem_regional`, `gem_global`, `ecmwf_ifs025` and
+`gfs_seamless`. Each record carries its provider description, type, coverage
+note, documented horizon/update cadence, probability source, unit semantics,
+colour variable and fallback policy.
+
+The default pair is `gem_regional` + `ecmwf_ifs025` for country code `CA`, and
+`ecmwf_ifs025` + `gfs_seamless` for other or missing country metadata. Model
+selection no longer uses a coordinate rectangle; the old Canadian rectangle is
+retained only for Canada-specific alert/almanac links when country metadata is
+absent. Labels, colour tokens and the GEM Global fallback merge are driven by
+the registry. The app still asks for the same eight daily variables and does
+not add WeatherNext or ensemble members to the default request.
+
 Dormant or removed: `api.weather.gc.ca` helpers are still exported but not
 called by the app; `bluesky-likes.js` is not loaded; the GDACS integration was
 removed earlier; the old province alert feed is known to return 404 and is not

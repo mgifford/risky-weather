@@ -83,16 +83,23 @@ const Geo = (() => {
      */
     function getModelConfig(lat, lon, countryCode = null) {
         const code = countryCode ? String(countryCode).toUpperCase() : null;
+        // isCanada is retained for Canada-specific alert/almanac links. Model
+        // selection itself comes from documented coverage, not a rectangle.
         const isCanada = code ? code === 'CA' : Calculations.isCanadianLocation(lat, lon);
+        const pair = typeof ModelRegistry !== 'undefined'
+            ? ModelRegistry.defaultPairFor(code)
+            : (isCanada ? ['gem_regional', 'ecmwf_ifs025'] : ['ecmwf_ifs025', 'gfs_seamless']);
+        const names = { gem_regional: 'GEM (Canada)', gem_global: 'GEM Global', ecmwf_ifs025: 'ECMWF (Euro)', gfs_seamless: 'GFS (USA)' };
+        const colors = { gem_regional: 'var(--gem-color)', gem_global: 'var(--gem-color)', ecmwf_ifs025: 'var(--euro-color)', gfs_seamless: 'var(--gfs-color)' };
 
         return {
             isCanada,
-            modelA: isCanada ? 'gem_regional' : 'ecmwf_ifs025',
-            modelB: isCanada ? 'ecmwf_ifs025' : 'gfs_seamless',
-            nameA: isCanada ? 'GEM (Canada)' : 'ECMWF (Euro)',
-            nameB: isCanada ? 'ECMWF (Euro)' : 'GFS (USA)',
-            colorA: isCanada ? 'var(--gem-color)' : 'var(--euro-color)',
-            colorB: isCanada ? 'var(--euro-color)' : 'var(--gfs-color)'
+            modelA: pair[0],
+            modelB: pair[1],
+            nameA: typeof ModelRegistry !== 'undefined' ? ModelRegistry.nameFor(pair[0]) : names[pair[0]],
+            nameB: typeof ModelRegistry !== 'undefined' ? ModelRegistry.nameFor(pair[1]) : names[pair[1]],
+            colorA: typeof ModelRegistry !== 'undefined' ? ModelRegistry.colorFor(pair[0]) : colors[pair[0]],
+            colorB: typeof ModelRegistry !== 'undefined' ? ModelRegistry.colorFor(pair[1]) : colors[pair[1]]
         };
     }
 

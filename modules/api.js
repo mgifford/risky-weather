@@ -59,9 +59,13 @@ const API = (() => {
             if (!response.ok) throw new Error(`API returned ${response.status}`);
             let data = await response.json();
 
-            // For Canada: if GEM Regional (modelA) has gaps, fetch GEM Global for days 3-6
-            if (isCanada && modelA === 'gem_regional') {
-                data = await mergeWithGemGlobal(lat, lon, data, modelB, externalSignal);
+            // A same-family fallback may fill regional gaps. The registry owns
+            // the policy and field names; this only follows it.
+            const fallbackId = isCanada && typeof ModelRegistry !== 'undefined'
+                ? ModelRegistry.fallbackFor(modelA)
+                : (isCanada && modelA === 'gem_regional' ? 'gem_global' : null);
+            if (fallbackId) {
+                data = await mergeWithFallback(lat, lon, data, modelA, modelB, fallbackId, externalSignal);
             }
 
             return data;
@@ -77,7 +81,7 @@ const API = (() => {
      * Merge GEM Regional (days 0-2) with GEM Global (days 3-6)
      * Keeps the accurate short-term forecasts, extends with global model
      */
-    async function mergeWithGemGlobal(lat, lon, regionalData, modelB, externalSignal = null) {
+    async function mergeWithFallback(lat, lon, regionalData, regionalModel, modelB, fallbackId, externalSignal = null) {
         // Try GEM Global first; if that fails, try modelB (e.g., ECMWF) as a longer-horizon fallback
         const tryFetch = async (models) => {
             const params = new URLSearchParams({
@@ -109,10 +113,10 @@ const API = (() => {
         };
 
         try {
-            const globalData = await tryFetch('gem_global');
-            return blendForecasts(regionalData, globalData);
+            const fallbackData = await tryFetch(fallbackId);
+            return blendForecasts(regionalData, fallbackData, regionalModel, fallbackId);
         } catch (errGlobal) {
-            console.warn(`GEM Global fetch failed: ${errGlobal.message}`);
+            console.warn(`${fallbackId} fetch failed: ${errGlobal.message}`);
             // Never copy modelB into the GEM series: that would compare a
             // model against itself under two names. Prefer the shorter,
             // honestly-labelled regional series instead.
@@ -126,7 +130,7 @@ const API = (() => {
      * per-variable provenance. GEM Global is the same model at coarser
      * resolution: it is a fallback source, not independent evidence.
      */
-    function blendForecasts(regionalData, globalData) {
+    function blendForecasts(regionalData, globalData, regionalId = 'gem_regional', fallbackId = 'gem_global') {
         const clone = typeof structuredClone === 'function'
             ? structuredClone(regionalData)
             : JSON.parse(JSON.stringify(regionalData));
@@ -150,16 +154,19 @@ const API = (() => {
         }
         clone.daily.time = allDates;
 
-        const variables = {
-            tempMax: { reg: 'temperature_2m_max_gem_regional', glob: 'temperature_2m_max_gem_global' },
-            tempMin: { reg: 'temperature_2m_min_gem_regional', glob: 'temperature_2m_min_gem_global' },
-            precipProbabilityMax: { reg: 'precipitation_probability_max_gem_regional', glob: 'precipitation_probability_max_gem_global' },
-            precipAmount: { reg: 'precipitation_sum_gem_regional', glob: 'precipitation_sum_gem_global' },
-            snowAmount: { reg: 'snowfall_sum_gem_regional', glob: 'snowfall_sum_gem_global' },
-            windSpeedMax: { reg: 'windspeed_10m_max_gem_regional', glob: 'windspeed_10m_max_gem_global' },
-            windGustsMax: { reg: 'windgusts_10m_max_gem_regional', glob: 'windgusts_10m_max_gem_global' },
-            weatherCode: { reg: 'weather_code_gem_regional', glob: 'weather_code_gem_global' }
-        };
+        const variables = typeof ModelRegistry !== 'undefined'
+            ? ModelRegistry.blendVariables(regionalId, fallbackId)
+            : (() => {
+                const fields = [
+                    ['tempMax', 'temperature_2m_max'], ['tempMin', 'temperature_2m_min'],
+                    ['precipProbabilityMax', 'precipitation_probability_max'], ['precipAmount', 'precipitation_sum'],
+                    ['snowAmount', 'snowfall_sum'], ['windSpeedMax', 'windspeed_10m_max'],
+                    ['windGustsMax', 'windgusts_10m_max'], ['weatherCode', 'weather_code']
+                ];
+                const fallback = {};
+                for (const [key, field] of fields) fallback[key] = { reg: `${field}_${regionalId}`, fallback: `${field}_${fallbackId}` };
+                return fallback;
+            })();
 
         for (const spec of Object.values(variables)) {
             if (!clone.daily[spec.reg]) clone.daily[spec.reg] = new Array(allDates.length).fill(null);
@@ -175,7 +182,7 @@ const API = (() => {
                 if (regionalValue != null) {
                     provenanceByDate[date][field] = 'gem_regional';
                 } else {
-                    const globalValue = globI !== undefined ? globalData?.daily?.[spec.glob]?.[globI] : null;
+                    const globalValue = globI !== undefined ? globalData?.daily?.[spec.fallback]?.[globI] : null;
                     clone.daily[spec.reg][i] = globalValue != null ? globalValue : null;
                     provenanceByDate[date][field] = globalValue != null ? 'gem_global' : null;
                 }
