@@ -53,6 +53,8 @@ This repository contains a client-side, single-page web app that helps people le
 ## Modules
 The app is split into focused modules under `modules/`:
 - `storage.js` — LocalStorage helpers and URL param helpers
+- `verification.js` — normalized v2 forecast records, Brier/MAE scoring helpers, timezone and missing-data rules
+- `alerts.js` — official Environment Canada alert feed parsing and visible states
 - `calculations.js` — Formatting and scoring utilities
 - `api.js` — Forecast, historical fetches, geocoding & blending logic
 - `ui.js` — DOM rendering, handlers (cache inspector, share, language)
@@ -103,7 +105,7 @@ python3 -m http.server 8000
 Notes:
 - If you open the file locally via `file://`, some third-party reverse-geocoding endpoints may reject the request (CORS). Use the local server above to avoid that.
 - The app will request geolocation only when needed; if blocked it falls back to IP-based location.
-- For GitHub Pages, serve the static files from a `docs/` directory and keep asset URLs relative so they work under the repo subpath.
+- For GitHub Pages, serve the static files from the repository root and keep asset URLs relative so they work under the repo subpath.
 
 ## QA checks (accessibility + security)
 - Install tooling once: `npm install` (Node 18+).
@@ -111,6 +113,16 @@ Notes:
 - Accessibility scan: `BASE_URL=http://127.0.0.1:4173 A11Y_PAGES=index.html node scripts/ci-a11y.js` (use `A11Y_EXCLUDE` for comma-separated selectors to skip demo sections).
 - Security scan: `node scripts/ci-security.js` (set `DOCS_DIR` if your HTML lives elsewhere).
 - CI ready: `npm run ci:qa` runs security then accessibility; start the docs server first in CI (see example in issue/PR template or workflow).
+
+## Scientific verification and tests
+
+- [VERIFICATION_METHODOLOGY.md](./VERIFICATION_METHODOLOGY.md) records the Phase 0 defects, the normalized v7 forecast record, the Brier/MAE scoring contract, timezone and missing-data rules, storage migration, and the remaining limits.
+- [docs/CLIMATE_ESTIMATES.md](./docs/CLIMATE_ESTIMATES.md) records the climate estimate provenance, rounding, assumptions and the fact that the retained numbers are unverified legacy illustrations.
+- `npm test` runs the Node unit and mocked verification-flow tests (no network).
+- `npm run test:browser` runs the Playwright checks against a local HTTP server under a `/risky-weather/` subpath, with all weather services mocked. It uses the installed Google Chrome channel.
+- `npm run test:all` runs both groups.
+
+Forecast verification compares normalized v2 snapshots with Open-Meteo historical reanalysis after the valid day has ended in the location timezone. Temperature errors are in °C and precipitation-amount errors are in mm, on common valid days and by lead time. Probabilities shown in the UI are **maximum hourly precipitation probabilities**, not whole-day chances, and are not scored. There is no combined overall winner. Legacy v6 records are kept but marked unverified; old win totals are not carried forward.
 
 ---
 
@@ -126,7 +138,7 @@ Notes:
 
 ## Development Notes
 - Use the modular files in `modules/` to add features or fix bugs. Follow the naming and responsibility patterns above.
-- Key localStorage keys to know: `user_loc_v6`, `history_v6_pending`, `scoreboard_v6`, `last_scored_date_v6`.
+- Key localStorage keys to know: `user_loc_v6`, `history_v7`, `verifications_v7`, `migration_v7`. Pre-v7 `history_v6` and `scoreboard_v6` are retained only as legacy/unverified data and are not used for scoring.
 
 ---
 
@@ -153,4 +165,3 @@ Open a PR or file an issue with a clear reproduction case. If you are testing ge
 ## AI Disclosure
 
 Yes. AI was used in creating this tool. There be dragons! 
-

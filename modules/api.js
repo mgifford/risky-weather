@@ -30,7 +30,10 @@ const API = (() => {
             longitude: lon,
             daily: 'temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,snowfall_sum,windspeed_10m_max,windgusts_10m_max,weather_code',
             models: `${modelA},${modelB}`,
-            timezone: 'auto'
+            timezone: 'auto',
+            temperature_unit: 'celsius',
+            precipitation_unit: 'mm',
+            wind_speed_unit: 'kmh'
         });
 
         const controller = new AbortController();
@@ -66,7 +69,10 @@ const API = (() => {
                 longitude: lon,
                 daily: 'temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,snowfall_sum,windspeed_10m_max,windgusts_10m_max,weather_code',
                 models,
-                timezone: 'auto'
+                timezone: 'auto',
+                temperature_unit: 'celsius',
+                precipitation_unit: 'mm',
+                wind_speed_unit: 'kmh'
             });
 
             const controller = new AbortController();
@@ -89,102 +95,80 @@ const API = (() => {
             return blendForecasts(regionalData, globalData);
         } catch (errGlobal) {
             console.warn(`GEM Global fetch failed: ${errGlobal.message}`);
-            if (modelB) {
-                try {
-                    // Try modelB (e.g., ECMWF) as a horizon filler
-                    const fallbackData = await tryFetch(modelB);
-                    return blendForecasts(regionalData, fallbackData);
-                } catch (errModelB) {
-                    console.warn(`Fallback to modelB (${modelB}) failed: ${errModelB.message}`);
-                }
-            }
-            // As a last resort, return regionalData (will be short but usable)
+            // Never copy modelB into the GEM series: that would compare a
+            // model against itself under two names. Prefer the shorter,
+            // honestly-labelled regional series instead.
             return regionalData;
         }
     }
 
     /**
-     * Combine two forecast datasets: ensure a full 7-day series by using
-     * GEM Global as the base (longer horizon) and overlay GEM Regional
-     * values for the early days where available. This handles cases where
-     * the regional fetch returns only the first few days.
+     * Combine GEM Regional with GEM Global when the regional series is short.
+     * Dates are aligned explicitly and every fallback value carries per-date,
+     * per-variable provenance. GEM Global is the same model at coarser
+     * resolution: it is a fallback source, not independent evidence.
      */
     function blendForecasts(regionalData, globalData) {
-        // Use regionalData as the base so we preserve other model keys (e.g. ECMWF/GFS).
-        // Then extend/fill the regional-keyed arrays from globalData where regional values are missing.
-        const blended = JSON.parse(JSON.stringify(regionalData)); // Deep clone regional
+        const clone = typeof structuredClone === 'function'
+            ? structuredClone(regionalData)
+            : JSON.parse(JSON.stringify(regionalData));
+        const regionalTimes = regionalData.daily?.time || [];
+        const globalTimes = globalData?.daily?.time || [];
+        const allDates = Array.from(new Set([...regionalTimes, ...globalTimes]))
+            .sort()
+            .slice(0, 7);
+        const regIndex = new Map(regionalTimes.map((date, i) => [date, i]));
+        const globIndex = new Map(globalTimes.map((date, i) => [date, i]));
 
-        const globalTimes = globalData.daily?.time || [];
-        const globalDays = globalTimes.length;
-
-        // Normalize blended.daily.time to the global horizon so UI always sees the full window
-        blended.daily = blended.daily || {};
-        blended.daily.time = globalData.daily.time.slice(0, globalDays);
-
-        // Ensure all arrays in blended.daily are the same length (globalDays)
-        for (const key of Object.keys(blended.daily)) {
+        clone.daily = clone.daily || {};
+        // Realign every existing regional array to the date union.
+        for (const key of Object.keys(regionalData.daily || {})) {
             if (key === 'time') continue;
-            const arr = blended.daily[key] || [];
-            if (arr.length < globalDays) {
-                blended.daily[key] = arr.concat(new Array(globalDays - arr.length).fill(null));
-            } else if (arr.length > globalDays) {
-                blended.daily[key] = arr.slice(0, globalDays);
-            }
+            const original = regionalData.daily[key] || [];
+            clone.daily[key] = allDates.map(date => {
+                const i = regIndex.get(date);
+                return i !== undefined && original[i] != null ? original[i] : null;
+            });
         }
+        clone.daily.time = allDates;
 
-        // Keys we care about filling
-        const keys = {
-            tempMax: { reg: 'temperature_2m_max_gem_regional', glob: 'temperature_2m_max_gem_global', gen: 'temperature_2m_max' },
-            tempMin: { reg: 'temperature_2m_min_gem_regional', glob: 'temperature_2m_min_gem_global', gen: 'temperature_2m_min' },
-            rain: { reg: 'precipitation_probability_max_gem_regional', glob: 'precipitation_probability_max_gem_global', gen: 'precipitation_probability_max' },
-            precip: { reg: 'precipitation_sum_gem_regional', glob: 'precipitation_sum_gem_global', gen: 'precipitation_sum' },
-            snow: { reg: 'snowfall_sum_gem_regional', glob: 'snowfall_sum_gem_global', gen: 'snowfall_sum' },
-            wind: { reg: 'windspeed_10m_max_gem_regional', glob: 'windspeed_10m_max_gem_global', gen: 'windspeed_10m_max' },
-            gust: { reg: 'windgusts_10m_max_gem_regional', glob: 'windgusts_10m_max_gem_global', gen: 'windgusts_10m_max' },
-            code: { reg: 'weather_code_gem_regional', glob: 'weather_code_gem_global', gen: 'weather_code' }
+        const variables = {
+            tempMax: { reg: 'temperature_2m_max_gem_regional', glob: 'temperature_2m_max_gem_global' },
+            tempMin: { reg: 'temperature_2m_min_gem_regional', glob: 'temperature_2m_min_gem_global' },
+            precipProbabilityMax: { reg: 'precipitation_probability_max_gem_regional', glob: 'precipitation_probability_max_gem_global' },
+            precipAmount: { reg: 'precipitation_sum_gem_regional', glob: 'precipitation_sum_gem_global' },
+            snowAmount: { reg: 'snowfall_sum_gem_regional', glob: 'snowfall_sum_gem_global' },
+            windSpeedMax: { reg: 'windspeed_10m_max_gem_regional', glob: 'windspeed_10m_max_gem_global' },
+            windGustsMax: { reg: 'windgusts_10m_max_gem_regional', glob: 'windgusts_10m_max_gem_global' },
+            weatherCode: { reg: 'weather_code_gem_regional', glob: 'weather_code_gem_global' }
         };
 
-        // Initialize arrays
-        Object.values(keys).forEach(k => {
-            if (!blended.daily[k.reg]) blended.daily[k.reg] = new Array(globalDays).fill(null);
+        for (const spec of Object.values(variables)) {
+            if (!clone.daily[spec.reg]) clone.daily[spec.reg] = new Array(allDates.length).fill(null);
+        }
+
+        const provenanceByDate = {};
+        allDates.forEach((date, i) => {
+            provenanceByDate[date] = {};
+            for (const [field, spec] of Object.entries(variables)) {
+                const regI = regIndex.get(date);
+                const globI = globIndex.get(date);
+                const regionalValue = regI !== undefined ? regionalData.daily?.[spec.reg]?.[regI] : null;
+                if (regionalValue != null) {
+                    provenanceByDate[date][field] = 'gem_regional';
+                } else {
+                    const globalValue = globI !== undefined ? globalData?.daily?.[spec.glob]?.[globI] : null;
+                    clone.daily[spec.reg][i] = globalValue != null ? globalValue : null;
+                    provenanceByDate[date][field] = globalValue != null ? 'gem_global' : null;
+                }
+            }
         });
 
-        // Get regional arrays
-        const regional = {
-            tempMax: regionalData.daily?.[keys.tempMax.reg] || [],
-            tempMin: regionalData.daily?.[keys.tempMin.reg] || [],
-            rain: regionalData.daily?.[keys.rain.reg] || [],
-            precip: regionalData.daily?.[keys.precip.reg] || [],
-            snow: regionalData.daily?.[keys.snow.reg] || [],
-            wind: regionalData.daily?.[keys.wind.reg] || [],
-            gust: regionalData.daily?.[keys.gust.reg] || [],
-            code: regionalData.daily?.[keys.code.reg] || []
+        clone.provenance = {
+            byDate: provenanceByDate,
+            note: 'gem_global is the same GEM model at global resolution, used only where the regional series has no value. It is a fallback source, not independent evidence.'
         };
-
-        // Fill each day, blending regional with global
-        for (let i = 0; i < globalDays && i < 7; i++) {
-            // Helper to fill one key type
-            const fillKey = (keySet, regionalArr) => {
-                if (regionalArr[i] != null) {
-                    blended.daily[keySet.reg][i] = regionalArr[i];
-                } else if (globalData.daily?.[keySet.glob] && globalData.daily[keySet.glob][i] != null) {
-                    blended.daily[keySet.reg][i] = globalData.daily[keySet.glob][i];
-                } else if (globalData.daily?.[keySet.gen] && globalData.daily[keySet.gen][i] != null) {
-                    blended.daily[keySet.reg][i] = globalData.daily[keySet.gen][i];
-                }
-            };
-
-            fillKey(keys.tempMax, regional.tempMax);
-            fillKey(keys.tempMin, regional.tempMin);
-            fillKey(keys.rain, regional.rain);
-            fillKey(keys.precip, regional.precip);
-            fillKey(keys.snow, regional.snow);
-            fillKey(keys.wind, regional.wind);
-            fillKey(keys.gust, regional.gust);
-            fillKey(keys.code, regional.code);
-        }
-
-        return blended;
+        return clone;
     }
 
     /**
@@ -196,8 +180,10 @@ const API = (() => {
             longitude: lon,
             start_date: date,
             end_date: date,
-            daily: 'rain_sum',
-            timezone: 'auto'
+            daily: 'temperature_2m_max,temperature_2m_min,precipitation_sum,rain_sum,snowfall_sum',
+            timezone: 'auto',
+            temperature_unit: 'celsius',
+            precipitation_unit: 'mm'
         });
 
         const controller = new AbortController();
@@ -536,8 +522,10 @@ const API = (() => {
             longitude: lon,
             start_date: startDate,
             end_date: end,
-            daily: 'temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max',
-            timezone: 'auto'
+            daily: 'temperature_2m_max,temperature_2m_min,precipitation_sum,rain_sum,snowfall_sum',
+            timezone: 'auto',
+            temperature_unit: 'celsius',
+            precipitation_unit: 'mm'
         });
 
         const controller = new AbortController();
@@ -675,6 +663,7 @@ const API = (() => {
         fetchECCCAlmanac,
         fetchActualWeather,
         fetchCurrentWeather,
-        fetchEnvironmentCanadaWeather
+        fetchEnvironmentCanadaWeather,
+        blendForecasts
     };
 })();

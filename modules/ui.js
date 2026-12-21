@@ -54,6 +54,111 @@ const UI = (() => {
     let currentLessonIndex = 0;
     let searchTimeout = null;
 
+    /**
+     * Small DOM helper. All dynamic values are written with textContent or
+     * setAttribute so untrusted URL/API/storage text can never become markup.
+     */
+    function makeElement(tag, options = {}) {
+        const el = document.createElement(tag);
+        if (options.className) el.className = options.className;
+        if (options.text !== undefined && options.text !== null) el.textContent = String(options.text);
+        if (options.attrs) {
+            for (const [name, value] of Object.entries(options.attrs)) {
+                if (value !== null && value !== undefined) el.setAttribute(name, String(value));
+            }
+        }
+        if (options.style) Object.assign(el.style, options.style);
+        if (options.children) {
+            for (const child of options.children) {
+                if (child === null || child === undefined) continue;
+                el.appendChild(typeof child === 'string' ? document.createTextNode(child) : child);
+            }
+        }
+        return el;
+    }
+
+    function formatMetricValue(value, digits = 1) {
+        return Number.isFinite(value) ? value.toFixed(digits) : 'Not scored';
+    }
+
+    function buildVerificationDayDetails(result) {
+        const wrap = makeElement('div', { className: 'verification-day' });
+        const leadText = Number.isFinite(result.leadDays)
+            ? `Lead time: ${result.leadDays} day${result.leadDays === 1 ? '' : 's'}.`
+            : 'Lead time: not available.';
+        wrap.appendChild(makeElement('p', {
+            text: `Forecast saved ${result.savedDate}; collected ${result.collectedAt || 'unknown'}. ${leadText}`
+        }));
+        wrap.appendChild(makeElement('p', {
+            text: `Model A: ${result.models.A.name} (${result.models.A.id}). Model B: ${result.models.B.name} (${result.models.B.id}).`
+        }));
+
+        const table = makeElement('table', { className: 'forecast-table' });
+        table.appendChild(makeElement('caption', {
+            text: `Verified forecast for ${result.date}: forecasts, observation and absolute error by metric`
+        }));
+        const thead = makeElement('thead');
+        const headerRow = makeElement('tr');
+        for (const [label, scope] of [
+            ['Measure', 'col'],
+            ['Observed', 'col'],
+            [`${result.models.A.name} forecast`, 'col'],
+            [`${result.models.A.name} error`, 'col'],
+            [`${result.models.B.name} forecast`, 'col'],
+            [`${result.models.B.name} error`, 'col'],
+            ['Smaller absolute error', 'col']
+        ]) {
+            headerRow.appendChild(makeElement('th', { text: label, attrs: { scope } }));
+        }
+        thead.appendChild(headerRow);
+        table.appendChild(thead);
+
+        const tbody = makeElement('tbody');
+        for (const key of ['tempMax', 'tempMin', 'precipAmount']) {
+            const metric = result.metrics[key];
+            if (!metric) continue;
+            const row = makeElement('tr');
+            row.appendChild(makeElement('th', {
+                text: `${metric.label} (${metric.unit})`,
+                attrs: { scope: 'row' }
+            }));
+            row.appendChild(makeElement('td', { text: formatMetricValue(metric.actual) }));
+            row.appendChild(makeElement('td', { text: formatMetricValue(metric.predictions.A) }));
+            row.appendChild(makeElement('td', { text: formatMetricValue(metric.errors.A) }));
+            row.appendChild(makeElement('td', { text: formatMetricValue(metric.predictions.B) }));
+            row.appendChild(makeElement('td', { text: formatMetricValue(metric.errors.B) }));
+            let closerText = 'Not compared';
+            if (metric.closer === 'A') closerText = result.models.A.name;
+            else if (metric.closer === 'B') closerText = result.models.B.name;
+            else if (metric.closer === 'tie') closerText = 'Equal error';
+            row.appendChild(makeElement('td', { text: closerText }));
+            tbody.appendChild(row);
+        }
+        table.appendChild(tbody);
+        wrap.appendChild(table);
+
+        wrap.appendChild(makeElement('p', {
+            text: 'Errors are absolute differences in the metric unit (temperature in °C, precipitation amount in mm). “Not scored” means a prediction or observation was missing or invalid — it is not zero error. Only days with a valid value for both models are compared; a missing value is never treated as a loss.'
+        }));
+
+        const probA = Number.isFinite(result.probability?.A) ? `${result.probability.A}%` : 'not available';
+        const probB = Number.isFinite(result.probability?.B) ? `${result.probability.B}%` : 'not available';
+        wrap.appendChild(makeElement('p', {
+            text: `Precipitation probability (maximum hourly value for the day, not a whole-day probability): ${result.models.A.name} ${probA}; ${result.models.B.name} ${probB}. Not scored. ${result.probability?.semantics || ''}`
+        }));
+
+        const source = result.observation?.source;
+        if (source) {
+            wrap.appendChild(makeElement('p', {
+                text: `Observation source: ${source.provider || 'Unknown source'} — ${source.dataKind || 'historical data'}. Retrieved ${source.fetchedAt || 'at an unknown time'}. This is an estimate, not a direct station observation.`
+            }));
+        }
+        wrap.appendChild(makeElement('p', {
+            text: 'A single comparison is an example. It does not show overall model superiority or calibration.'
+        }));
+        return wrap;
+    }
+
     return {
         /**
          * Announce message to screen readers
@@ -248,9 +353,17 @@ const UI = (() => {
             const descA = Calculations.getWeatherDescription(data.codeA);
             const descB = Calculations.getWeatherDescription(data.codeB);
 
-            // Temperature with weather icon
-            ELEMENTS.valA.innerHTML = `${iconA} ${Calculations.formatTemp(data.tempMaxA)}<span style="font-size: 0.7em; color: var(--subtext);">/${Calculations.formatTemp(data.tempMinA)}</span>`;
-            ELEMENTS.valB.innerHTML = `${iconB} ${Calculations.formatTemp(data.tempMaxB)}<span style="font-size: 0.7em; color: var(--subtext);">/${Calculations.formatTemp(data.tempMinB)}</span>`;
+            // Temperature with weather icon (DOM methods; API values are text)
+            const renderTemperature = (element, icon, tempMax, tempMin) => {
+                element.textContent = '';
+                element.appendChild(document.createTextNode(`${icon} ${Calculations.formatTemp(tempMax)}`));
+                element.appendChild(makeElement('span', {
+                    text: `/${Calculations.formatTemp(tempMin)}`,
+                    style: { fontSize: '0.7em', color: 'var(--subtext)' }
+                }));
+            };
+            renderTemperature(ELEMENTS.valA, iconA, data.tempMaxA, data.tempMinA);
+            renderTemperature(ELEMENTS.valB, iconB, data.tempMaxB, data.tempMinB);
             
             // Rain probability
             ELEMENTS.rainA.innerText = Calculations.formatRain(data.probA);
@@ -266,15 +379,21 @@ const UI = (() => {
                 ELEMENTS.rainB.style.cursor = 'help';
             }
 
-            // Add weather details below temps (snow, wind)
-            const detailsA = this.formatWeatherDetails(data.snowA, data.windA, data.gustA);
-            const detailsB = this.formatWeatherDetails(data.snowB, data.windB, data.gustB);
+            // Add weather details below temps (precipitation, snow, wind)
+            const detailsA = this.formatWeatherDetails(data.snowA, data.windA, data.gustA, data.precipAmountA);
+            const detailsB = this.formatWeatherDetails(data.snowB, data.windB, data.gustB, data.precipAmountB);
 
             if (detailsA) {
-                ELEMENTS.valA.innerHTML += `<div style="font-size: 0.75rem; color: var(--subtext); margin-top: 4px;">${detailsA}</div>`;
+                ELEMENTS.valA.appendChild(makeElement('div', {
+                    text: detailsA,
+                    style: { fontSize: '0.75rem', color: 'var(--subtext)', marginTop: '4px' }
+                }));
             }
             if (detailsB) {
-                ELEMENTS.valB.innerHTML += `<div style="font-size: 0.75rem; color: var(--subtext); margin-top: 4px;">${detailsB}</div>`;
+                ELEMENTS.valB.appendChild(makeElement('div', {
+                    text: detailsB,
+                    style: { fontSize: '0.75rem', color: 'var(--subtext)', marginTop: '4px' }
+                }));
             }
 
             // Check for extreme weather warnings
@@ -286,93 +405,184 @@ const UI = (() => {
                 this.setStatus(`⚠️ ${warningMsg}`, 'warning');
             }
 
-            // Calculate and display uncertainty for today if significant
+            // Calculate and display model spread for today if notable
             const tempDiff = Calculations.calculateDisagreement(data.tempMaxA, data.tempMaxB);
             const rainDiff = Calculations.calculateDisagreement(data.probA, data.probB);
             const uncertaintyLevel = Calculations.getUncertaintyLevel(tempDiff, rainDiff);
+            const modelAName = (ELEMENTS.labelA && ELEMENTS.labelA.textContent.trim()) || 'Model A';
+            const modelBName = (ELEMENTS.labelB && ELEMENTS.labelB.textContent.trim()) || 'Model B';
             
-            if (uncertaintyLevel === 'high' && !extremeA && !extremeB) {
-                const disagreementMsg = Calculations.getDisagreementTooltip(tempDiff, rainDiff);
-                this.setStatus(`🤔 High uncertainty today: ${disagreementMsg}`);
+            if ((uncertaintyLevel === 'high' || uncertaintyLevel === 'medium') && !extremeA && !extremeB) {
+                const disagreementMsg = Calculations.getDisagreementTooltip(tempDiff, rainDiff, {
+                    modelAName, modelBName, horizon: 'today'
+                });
+                this.setStatus(`${Calculations.getUncertaintyLabel(uncertaintyLevel)} today: ${disagreementMsg}`);
+            } else if (tempDiff === null || rainDiff === null) {
+                this.setStatus("Today's model comparison is only partly comparable because at least one model value is missing.");
             }
         },
 
         /**
-         * Render 7-day forecast table with uncertainty indicators
+         * Render the 7-day table with text-labelled model spread and explicit
+         * precipitation-probability semantics. All values are numeric from the
+         * API; text is inserted with DOM methods rather than HTML strings.
          */
-        renderSevenDay(dailyData, modelA, modelB) {
-            const times = dailyData.time;
-            let html = '';
+        renderSevenDay(dailyData, modelA, modelB, provenance = null) {
+            const times = Array.isArray(dailyData?.time) ? dailyData.time : [];
+            const nameA = (ELEMENTS.labelA && ELEMENTS.labelA.textContent.trim()) || modelA;
+            const nameB = (ELEMENTS.labelB && ELEMENTS.labelB.textContent.trim()) || modelB;
+            const provenanceByDate = provenance?.byDate || {};
+            const container = ELEMENTS.forecastList;
+            if (!container) return;
+            container.textContent = '';
+
+            const fieldLabels = {
+                tempMax: 'max temperature', tempMin: 'min temperature',
+                precipProbabilityMax: 'hourly precipitation probability',
+                precipAmount: 'precipitation amount', snowAmount: 'snowfall',
+                windSpeedMax: 'wind speed', windGustsMax: 'wind gusts', weatherCode: 'weather code'
+            };
+            const numberOrNull = value =>
+                (typeof value === 'number' && Number.isFinite(value)) ? value : null;
 
             times.forEach((dateStr, index) => {
-                const dayName = Calculations.getDayName(dateStr, index === 0);
-                const maxA = Calculations.getSafeData(dailyData, modelA, 'temperature_2m_max', index);
-                const minA = Calculations.getSafeData(dailyData, modelA, 'temperature_2m_min', index);
-                const probA = Calculations.getSafeData(dailyData, modelA, 'precipitation_probability_max', index);
-                const snowA = Calculations.getSafeData(dailyData, modelA, 'snowfall_sum', index);
-                const windA = Calculations.getSafeData(dailyData, modelA, 'windspeed_10m_max', index);
-                const gustA = Calculations.getSafeData(dailyData, modelA, 'windgusts_10m_max', index);
-                const codeA = Calculations.getSafeData(dailyData, modelA, 'weather_code', index);
-                
-                const maxB = Calculations.getSafeData(dailyData, modelB, 'temperature_2m_max', index);
-                const minB = Calculations.getSafeData(dailyData, modelB, 'temperature_2m_min', index);
-                const probB = Calculations.getSafeData(dailyData, modelB, 'precipitation_probability_max', index);
-                const snowB = Calculations.getSafeData(dailyData, modelB, 'snowfall_sum', index);
-                const windB = Calculations.getSafeData(dailyData, modelB, 'windspeed_10m_max', index);
-                const gustB = Calculations.getSafeData(dailyData, modelB, 'windgusts_10m_max', index);
-                const codeB = Calculations.getSafeData(dailyData, modelB, 'weather_code', index);
+                const get = (model, field) => numberOrNull(Calculations.getSafeData(dailyData, model, field, index));
+                const maxA = get(modelA, 'temperature_2m_max');
+                const minA = get(modelA, 'temperature_2m_min');
+                const probA = get(modelA, 'precipitation_probability_max');
+                const amountA = get(modelA, 'precipitation_sum');
+                const snowA = get(modelA, 'snowfall_sum');
+                const windA = get(modelA, 'windspeed_10m_max');
+                const gustA = get(modelA, 'windgusts_10m_max');
+                const codeA = get(modelA, 'weather_code');
 
-                // Calculate disagreement
+                const maxB = get(modelB, 'temperature_2m_max');
+                const minB = get(modelB, 'temperature_2m_min');
+                const probB = get(modelB, 'precipitation_probability_max');
+                const amountB = get(modelB, 'precipitation_sum');
+                const snowB = get(modelB, 'snowfall_sum');
+                const windB = get(modelB, 'windspeed_10m_max');
+                const gustB = get(modelB, 'windgusts_10m_max');
+                const codeB = get(modelB, 'weather_code');
+
+                const dayName = Calculations.getDayName(dateStr, index === 0);
                 const tempDiff = Calculations.calculateDisagreement(maxA, maxB);
                 const rainDiff = Calculations.calculateDisagreement(probA, probB);
                 const uncertaintyLevel = Calculations.getUncertaintyLevel(tempDiff, rainDiff);
-                const uncertaintyIcon = Calculations.getUncertaintyIcon(uncertaintyLevel);
-                const disagreementTooltip = Calculations.getDisagreementTooltip(tempDiff, rainDiff);
+                const disagreementTooltip = Calculations.getDisagreementTooltip(tempDiff, rainDiff, {
+                    modelAName: nameA,
+                    modelBName: nameB,
+                    horizon: index === 0 ? 'today' : `day +${index}`
+                });
 
-                // Weather icons
-                const iconA = Calculations.getWeatherIcon(codeA);
-                const iconB = Calculations.getWeatherIcon(codeB);
+                const tr = document.createElement('tr');
+                const dayCell = document.createElement('td');
+                dayCell.className = 'col-day';
+                dayCell.appendChild(document.createTextNode(dayName));
 
-                // Format main data
-                const cellA = Calculations.formatTableCell(probA, maxA, minA);
-                const cellB = Calculations.formatTableCell(probB, maxB, minB);
+                if (uncertaintyLevel === 'high' || uncertaintyLevel === 'medium') {
+                    dayCell.appendChild(makeElement('span', {
+                        className: 'uncertainty-badge',
+                        text: `${Calculations.getUncertaintyIcon(uncertaintyLevel)} ${Calculations.getUncertaintyLabel(uncertaintyLevel)}`,
+                        attrs: { title: disagreementTooltip },
+                        style: { cursor: 'help', marginLeft: '4px' }
+                    }));
+                } else if (uncertaintyLevel === 'unknown') {
+                    dayCell.appendChild(makeElement('span', {
+                        className: 'uncertainty-badge',
+                        text: 'not comparable — missing data',
+                        attrs: { title: disagreementTooltip },
+                        style: { cursor: 'help', marginLeft: '4px' }
+                    }));
+                } else if (tempDiff === null || rainDiff === null) {
+                    dayCell.appendChild(makeElement('span', {
+                        className: 'uncertainty-badge',
+                        text: 'partly comparable — missing data',
+                        attrs: { title: disagreementTooltip },
+                        style: { cursor: 'help', marginLeft: '4px' }
+                    }));
+                }
+                if (uncertaintyLevel !== 'low') {
+                    // Give screen-reader users the same numeric detail that
+                    // pointer users see in the title tooltip.
+                    dayCell.appendChild(makeElement('span', {
+                        className: 'sr-only',
+                        text: ' ' + disagreementTooltip
+                    }));
+                }
 
-                // Additional weather details (snow, wind)
-                const detailsA = this.formatWeatherDetails(snowA, windA, gustA);
-                const detailsB = this.formatWeatherDetails(snowB, windB, gustB);
-
-                // Check for extreme weather
                 const extremeA = Calculations.getExtremeWeatherBadge(maxA, minA, windA, gustA, snowA);
                 const extremeB = Calculations.getExtremeWeatherBadge(maxB, minB, windB, gustB, snowB);
-                const extremeBadge = extremeA ? `<div style="color: var(--accent); font-size: 0.75rem; font-weight: bold; margin-top: 2px;">${extremeA}</div>` : '';
+                const extremeText = [extremeA, extremeB].filter(Boolean).join(' • ');
+                if (extremeText) {
+                    dayCell.appendChild(makeElement('div', {
+                        text: extremeText,
+                        attrs: { title: 'Risky Weather illustrative threshold, not an official weather alert.' },
+                        style: { color: 'var(--accent)', fontSize: '0.75rem', fontWeight: 'bold', marginTop: '2px' }
+                    }));
+                }
 
-                // Add uncertainty indicator if present
-                const uncertaintyBadge = uncertaintyIcon ? 
-                    `<span class="uncertainty-badge" title="${disagreementTooltip}" style="cursor: help; margin-left: 4px;">${uncertaintyIcon}</span>` : '';
+                const dayProv = provenanceByDate[dateStr] || {};
+                const fallbackFields = Object.keys(dayProv)
+                    .filter(field => dayProv[field] === 'gem_global')
+                    .map(field => fieldLabels[field] || field);
+                if (fallbackFields.length > 0) {
+                    dayCell.appendChild(makeElement('div', {
+                        text: `GEM source: global-resolution fallback for ${fallbackFields.join(', ')}`,
+                        attrs: { title: 'GEM Global is the same GEM model at coarser resolution, not an independent forecast.' },
+                        style: { color: 'var(--subtext)', fontSize: '0.72rem', marginTop: '2px' }
+                    }));
+                }
 
-                html += `<tr>
-                    <td class="col-day">${dayName}${uncertaintyBadge}${extremeBadge}</td>
-                    <td title="${Calculations.getProbabilityTooltip(probA)}" style="cursor: help;">
-                        <div>${iconA} ${cellA}</div>
-                        ${detailsA ? `<div style="font-size: 0.75rem; color: var(--subtext); margin-top: 2px;">${detailsA}</div>` : ''}
-                            ${detailsA ? `<div style="font-size: 0.75rem; color: var(--subtext); margin-top: 2px;">${detailsA}</div>` : ''}
-                    </td>
-                    <td title="${Calculations.getProbabilityTooltip(probB)}" style="cursor: help;">
-                        <div>${iconB} ${cellB}</div>
-                        ${detailsB ? `<div style="font-size: 0.75rem; color: var(--subtext); margin-top: 2px;">${detailsB}</div>` : ''}
-                            ${detailsB ? `<div style="font-size: 0.75rem; color: var(--subtext); margin-top: 2px;">${detailsB}</div>` : ''}
-                    </td>
-                </tr>`;
+                const buildModelCell = (icon, probability, maxTemp, minTemp, details, probabilityTip) => {
+                    const td = document.createElement('td');
+                    td.title = probabilityTip;
+                    td.style.cursor = 'help';
+                    const main = makeElement('div');
+                    main.appendChild(document.createTextNode(`${icon} `));
+                    main.appendChild(makeElement('span', {
+                        className: `rain-pill ${Calculations.getRainPillClass(probability)}`,
+                        text: probability === null ? '-' : `${probability}%`
+                    }));
+                    main.appendChild(document.createTextNode(' '));
+                    main.appendChild(makeElement('span', {
+                        className: 'temp-val',
+                        text: `${Calculations.formatTemp(maxTemp)}/${Calculations.formatTemp(minTemp)}`
+                    }));
+                    td.appendChild(main);
+                    if (details) {
+                        td.appendChild(makeElement('div', {
+                            text: details,
+                            style: { fontSize: '0.75rem', color: 'var(--subtext)', marginTop: '2px' }
+                        }));
+                    }
+                    return td;
+                };
+
+                const detailsA = this.formatWeatherDetails(snowA, windA, gustA, amountA);
+                const detailsB = this.formatWeatherDetails(snowB, windB, gustB, amountB);
+
+                tr.appendChild(dayCell);
+                tr.appendChild(buildModelCell(
+                    Calculations.getWeatherIcon(codeA), probA, maxA, minA, detailsA,
+                    Calculations.getProbabilityTooltip(probA)
+                ));
+                tr.appendChild(buildModelCell(
+                    Calculations.getWeatherIcon(codeB), probB, maxB, minB, detailsB,
+                    Calculations.getProbabilityTooltip(probB)
+                ));
+                container.appendChild(tr);
             });
-
-            ELEMENTS.forecastList.innerHTML = html;
         },
 
-        formatWeatherDetails(snow, wind, gusts) {
+        formatWeatherDetails(snow, wind, gusts, precipAmount = null) {
             const parts = [];
             const snowText = Calculations.formatSnow(snow);
             const windText = Calculations.formatWind(wind, gusts);
             
+            if (typeof precipAmount === 'number' && Number.isFinite(precipAmount)) {
+                parts.push(`💧 ${precipAmount.toFixed(1)} mm precipitation`);
+            }
             if (snowText) parts.push(`❄️ ${snowText}`);
             if (windText) parts.push(`💨 ${windText}`);
             
@@ -406,72 +616,18 @@ const UI = (() => {
         },
 
         /**
-         * Render reality check (yesterday's forecast vs actual)
+         * Render the latest verified day using the same normalized metrics as
+         * the battle summary. Replaces the old "winner" and scoreboard paths.
          */
-        renderRealityCheck(date, actuallyRained, rainfall, modelAProbability, modelBProbability, modelAName, modelBName, tempData = null) {
-            const rainLabel = actuallyRained ? `Rain (${rainfall.toFixed(1)}mm)` : 'Dry';
-
-            let html = `
-                <p><strong>Date:</strong> ${date}</p>
-                <p><strong>Precipitation:</strong> ${rainLabel}</p>
-                <p style="font-size:0.85rem; color:var(--subtext);">
-                    ${modelAName} forecast: ${modelAProbability}% Chance of precipitation<br>
-                    ${modelBName} forecast: ${modelBProbability}% Chance of precipitation
-                </p>
-            `;
-
-            // Add temperature comparison if available
-            if (tempData && tempData.actualTempMax !== null) {
-                const formatTemp = (temp) => temp !== null ? `${Math.round(temp)}°C` : 'N/A';
-                const calcError = (forecast, actual) => {
-                    if (forecast === null || actual === null) return '';
-                    const diff = forecast - actual;
-                    const sign = diff > 0 ? '+' : '';
-                    return ` (${sign}${diff.toFixed(1)}°C)`;
-                };
-
-                html += `
-                    <p style="margin-top:12px;"><strong>Temperature:</strong></p>
-                    <p style="font-size:0.85rem; color:var(--subtext);">
-                        Actual High: <strong>${formatTemp(tempData.actualTempMax)}</strong>, 
-                        Low: <strong>${formatTemp(tempData.actualTempMin)}</strong>
-                    </p>
-                    <p style="font-size:0.85rem; color:var(--subtext);">
-                        ${modelAName}: ${formatTemp(tempData.forecastATempMax)}/${formatTemp(tempData.forecastATempMin)}${calcError(tempData.forecastATempMax, tempData.actualTempMax)}<br>
-                        ${modelBName}: ${formatTemp(tempData.forecastBTempMax)}/${formatTemp(tempData.forecastBTempMin)}${calcError(tempData.forecastBTempMax, tempData.actualTempMax)}
-                    </p>
-                `;
-            }
-
-            ELEMENTS.realityContent.innerHTML = html;
+        renderRealityCheck(result) {
+            if (!ELEMENTS.realityContent || !result) return;
+            ELEMENTS.realityContent.textContent = '';
+            ELEMENTS.realityContent.appendChild(makeElement('h3', {
+                text: `Latest verified forecast: ${result.date}`
+            }));
+            ELEMENTS.realityContent.appendChild(buildVerificationDayDetails(result));
+            if (ELEMENTS.winnerDisplay) ELEMENTS.winnerDisplay.textContent = '';
             ELEMENTS.realityCheck.classList.remove('hidden');
-        },
-
-        /**
-         * Show winner banner
-         */
-        showWinner(modelName) {
-            ELEMENTS.winnerDisplay.innerHTML = `<div class="winner-banner">🏆 Winner: ${modelName}</div>`;
-        },
-
-        /**
-         * Show draw result
-         */
-        showDraw() {
-            ELEMENTS.winnerDisplay.innerHTML = `<div class="winner-banner" style="background:var(--card); color:var(--subtext);">🤝 Draw</div>`;
-        },
-
-        /**
-         * Update scoreboard display
-         */
-        updateScoreboard(scoreA, scoreB, startDate) {
-            ELEMENTS.scoreA.innerText = scoreA;
-            ELEMENTS.scoreB.innerText = scoreB;
-            ELEMENTS.startDate.innerText = startDate;
-
-            if (scoreA > 0 || scoreB > 0) {
-                ELEMENTS.scoreboardSection.classList.remove('hidden');
-            }
         },
 
         /**
@@ -581,146 +737,89 @@ const UI = (() => {
         showCacheInspector() {
             const modal = document.getElementById('cache-modal');
             const content = document.getElementById('cache-content');
-            
-            // Collect all localStorage data (only weather app keys)
-            const appKeyPrefixes = ['user_loc_v6', 'history_v6', 'scoreboard_v6', 'last_scored_date_v6'];
-            const allKeys = Object.keys(localStorage).filter(key => 
-                appKeyPrefixes.some(prefix => key.startsWith(prefix))
-            );
-            
-            const cacheData = {
-                location: JSON.parse(localStorage.getItem('user_loc_v6') || 'null'),
-                historicalForecasts: JSON.parse(localStorage.getItem('history_v6') || 'null'),
-                scoreboard: JSON.parse(localStorage.getItem('scoreboard_v6') || 'null'),
-                lastScoredDate: localStorage.getItem('last_scored_date_v6'),
-                allKeys: allKeys
+            if (!modal || !content) return;
+
+            const safeParse = raw => {
+                try { return raw ? JSON.parse(raw) : null; } catch (error) { return null; }
             };
-            
-            // Format display
-            let html = '<div style="margin-bottom: 20px;">';
-            
-            // Location
-            html += '<div style="margin-bottom: 15px;"><strong>📍 Current Location:</strong></div>';
-            html += '<div style="background: #f5f5f5; padding: 10px; border-radius: 6px; margin-bottom: 15px;">';
-            if (cacheData.location) {
-                html += `City: ${cacheData.location.city || 'N/A'}<br>`;
-                html += `Lat: ${cacheData.location.lat || 'N/A'}<br>`;
-                html += `Lon: ${cacheData.location.lon || 'N/A'}`;
-                if (cacheData.location.ip) {
-                    html += `<br>IP: ${cacheData.location.ip}`;
-                }
-            } else {
-                html += 'No location saved';
-            }
-            html += '</div>';
-            
-            // Scoreboard
-            html += '<div style="margin-bottom: 15px;"><strong>🏆 Model Scores:</strong></div>';
-            html += '<div style="background: #f5f5f5; padding: 10px; border-radius: 6px; margin-bottom: 15px;">';
-            if (cacheData.scoreboard && (cacheData.scoreboard.a > 0 || cacheData.scoreboard.b > 0)) {
-                html += `Model A Wins: ${cacheData.scoreboard.a || 0}<br>`;
-                html += `Model B Wins: ${cacheData.scoreboard.b || 0}<br>`;
-                html += `Started: ${cacheData.scoreboard.start || 'N/A'}<br>`;
-                html += `Last Scored: ${cacheData.lastScoredDate || 'Never'}`;
-            } else {
-                html += 'No scores saved yet';
-            }
-            html += '</div>';
-            
-            // Historical Forecasts
-            html += '<div style="margin-bottom: 15px;"><strong>📅 Historical Forecasts (Last 31 Days):</strong></div>';
-            html += '<div style="background: #f5f5f5; padding: 10px; border-radius: 6px; margin-bottom: 15px; max-height: 400px; overflow-y: auto;">';
-            if (cacheData.historicalForecasts && Array.isArray(cacheData.historicalForecasts) && cacheData.historicalForecasts.length > 0) {
-                // Filter out today's forecast - only show past dates
-                const today = new Date().toISOString().split('T')[0];
-                const pastForecasts = cacheData.historicalForecasts.filter(f => f.savedDate < today);
-                
-                if (pastForecasts.length === 0) {
-                    html += '<div style="color: var(--subtext); font-style: italic;">No past forecasts yet. Today\'s forecast will become historical tomorrow!</div>';
-                } else {
-                    html += `<div style="margin-bottom: 10px;"><strong>Past Forecasts: ${pastForecasts.length}</strong> (excludes today)</div>`;
-                    pastForecasts.forEach((forecast, index) => {
-                        const isYesterday = index === 0;
-                        html += `<div style="padding: 8px; margin-bottom: 8px; background: ${isYesterday ? '#fff3cd' : 'white'}; border: 1px solid #ddd; border-radius: 4px;">`;
-                        html += `<div style="font-weight: 600; margin-bottom: 4px;">${isYesterday ? '⏮️ ' : ''}${forecast.savedDate || 'N/A'}</div>`;
-                    if (forecast.lat && forecast.lon) {
-                        html += `<div style="font-size: 0.85rem; color: var(--subtext);">Location: ${forecast.lat.toFixed(2)}, ${forecast.lon.toFixed(2)}</div>`;
-                            html += `<div style="font-size: 0.85rem; color: var(--subtext);">Location: ${forecast.lat.toFixed(2)}, ${forecast.lon.toFixed(2)}</div>`;
-                    }
-                    if (forecast.forecasts) {
-                        const modelA = forecast.forecasts.modelA;
-                        const modelB = forecast.forecasts.modelB;
-                        if (modelA && modelA.days && modelA.days.length > 0) {
-                            const day0 = modelA.days[0];
-                            html += `<div style="font-size: 0.85rem; margin-top: 4px;">${modelA.name || 'Model A'}: ${day0.precip !== undefined ? day0.precip + '% rain' : 'N/A'}`;
-                            if (day0.tempMax !== undefined || day0.tempMin !== undefined) {
-                                html += ` | Temp: ${day0.tempMax !== undefined ? Math.round(day0.tempMax) : '?'}°/${day0.tempMin !== undefined ? Math.round(day0.tempMin) : '?'}°`;
-                            }
-                            html += `</div>`;
-                        }
-                        if (modelB && modelB.days && modelB.days.length > 0) {
-                            const day0 = modelB.days[0];
-                            html += `<div style="font-size: 0.85rem;">${modelB.name || 'Model B'}: ${day0.precip !== undefined ? day0.precip + '% rain' : 'N/A'}`;
-                            if (day0.tempMax !== undefined || day0.tempMin !== undefined) {
-                                html += ` | Temp: ${day0.tempMax !== undefined ? Math.round(day0.tempMax) : '?'}°/${day0.tempMin !== undefined ? Math.round(day0.tempMin) : '?'}°`;
-                            }
-                            html += `</div>`;
-                        }
-                    }
-                        html += `</div>`;
-                    });
-                }
-            } else if (cacheData.historicalForecasts && !Array.isArray(cacheData.historicalForecasts)) {
-                // Old single-record format (backward compatibility)
-                const forecast = cacheData.historicalForecasts;
-                html += `<div style="padding: 8px; background: #fff3cd; border: 1px solid #ffc107; border-radius: 4px; margin-bottom: 8px;">`;
-                html += `<div style="font-weight: 600; margin-bottom: 4px;">⚠️ Legacy Format (Single Record)</div>`;
-                html += `Date: ${forecast.date || forecast.savedDate || 'N/A'}<br>`;
-                html += `Location: ${forecast.lat && forecast.lon ? `${forecast.lat.toFixed(2)}, ${forecast.lon.toFixed(2)}` : 'N/A'}<br>`;
-                html += `${forecast.modelA?.name || 'Model A'}: ${forecast.modelA?.prob !== undefined ? forecast.modelA.prob + '% rain' : 'N/A'}<br>`;
-                html += `${forecast.modelB?.name || 'Model B'}: ${forecast.modelB?.prob !== undefined ? forecast.modelB.prob + '% rain' : 'N/A'}`;
-                html += `</div>`;
-                html += `<div style="margin-top: 8px; font-size: 0.85rem; color: var(--subtext);">Note: Revisit the page to migrate to new multi-day format.</div>`;
-                    html += `<div style="margin-top: 8px; font-size: 0.85rem; color: var(--subtext);">Note: Revisit the page to migrate to new multi-day format.</div>`;
-            } else {
-                html += 'No historical forecasts stored yet. Will save on next visit.';
-            }
-            html += '</div>';
-            
-            // All localStorage Keys
-            html += '<div style="margin-bottom: 15px;"><strong>🔑 All Stored Keys:</strong></div>';
-            html += '<div style="background: #f5f5f5; padding: 10px; border-radius: 6px; margin-bottom: 15px; overflow-x: auto;">';
-            if (cacheData.allKeys.length > 0) {
-                const keyDescriptions = {
-                    'user_loc_v6': 'Your saved location (city, lat/lon, IP)',
-                    'history_v6': 'Up to 31 days of daily forecast snapshots',
-                    'scoreboard_v6': 'Model battle wins counter',
-                    'last_scored_date_v6': 'Last date a winner was determined'
-                };
-                html += cacheData.allKeys.map(k => {
-                    const desc = keyDescriptions[k] || 'Unknown key';
-                    return `<div style="margin-bottom: 4px;">• <strong>${k}</strong><br><span style="font-size: 0.85rem; color: var(--subtext); margin-left: 12px;">${desc}</span></div>`;
-                }).join('');
-            } else {
-                html += 'No data stored';
-            }
-            html += '</div>';
-            
-            // Raw JSON
-            html += '<div style="margin-bottom: 15px;"><strong>📦 Raw JSON:</strong></div>';
-            html += '<div style="background: #f5f5f5; padding: 10px; border-radius: 6px; margin-bottom: 15px; max-height: 200px; overflow-y: auto; white-space: pre-wrap; word-break: break-all; font-size: 0.8rem;">';
-            const rawData = {
-                location: cacheData.location,
-                scoreboard: cacheData.scoreboard,
-                historicalForecasts: cacheData.historicalForecasts,
-                lastScoredDate: cacheData.lastScoredDate
+            const location = safeParse(localStorage.getItem('user_loc_v6'));
+            const history = typeof Storage.getHistoricalForecasts === 'function' ? Storage.getHistoricalForecasts() : [];
+            const verifications = typeof Storage.getVerifications === 'function' ? Storage.getVerifications() : {};
+            const description = {
+                user_loc_v6: 'Your saved location (city, latitude, longitude)',
+                history_v7: 'Up to 31 collection dates per location of normalized forecast snapshots',
+                verifications_v7: 'Verification results, keyed by record and valid date',
+                migration_v7: 'Timestamp and note about legacy v6 data migration',
+                history_v6: 'Legacy v6 forecasts — retained but marked unverified and not scored',
+                scoreboard_v6: 'Legacy v6 scoreboard — retained but no longer used or displayed',
+                last_scored_date_v6: 'Legacy v6 last-scored date — not used'
             };
-            html += JSON.stringify(rawData, null, 2);
-            html += '</div>';
-            
-            html += '</div>';
-            
-            content.innerHTML = html;
+            const allKeys = Object.keys(localStorage).filter(key =>
+                Object.prototype.hasOwnProperty.call(description, key) ||
+                key.startsWith('riskyWeather:') || key === 'preferred-theme'
+            ).sort();
+
+            content.textContent = '';
+            content.style.cssText = 'font-family: monospace; font-size: 0.85rem; line-height: 1.6; color: var(--text);';
+
+            const addHeading = text => content.appendChild(makeElement('h3', {
+                text, style: { margin: '16px 0 6px 0', fontFamily: 'inherit', fontSize: '0.95rem' }
+            }));
+            const addBox = child => content.appendChild(makeElement('div', {
+                style: { background: 'var(--card)', padding: '10px', borderRadius: '6px', marginBottom: '10px' },
+                children: [child]
+            }));
+
+            addHeading('Current location');
+            if (location) {
+                const lines = [];
+                lines.push('City: ' + (location.city || 'Not available'));
+                lines.push('Latitude: ' + (location.lat ?? 'Not available'));
+                lines.push('Longitude: ' + (location.lon ?? 'Not available'));
+                if (location.ip) lines.push('IP: ' + location.ip);
+                addBox(makeElement('div', { text: lines.join('\n'), style: { whiteSpace: 'pre-wrap' } }));
+            } else {
+                addBox(makeElement('div', { text: 'No location saved' }));
+            }
+
+            addHeading('Verification status');
+            const statusLines = [
+                `Normalized forecast snapshots: ${history.filter(record => record && !record.legacy).length}`,
+                `Legacy unverified records: ${history.filter(record => record && record.legacy).length}`,
+                `Saved verification results: ${Object.keys(verifications).length}`
+            ];
+            addBox(makeElement('div', { text: statusLines.join('\n'), style: { whiteSpace: 'pre-wrap' } }));
+
+            addHeading('All stored app keys');
+            if (allKeys.length > 0) {
+                const list = makeElement('div');
+                allKeys.forEach(key => {
+                    list.appendChild(makeElement('div', {
+                        text: `• ${key} — ${description[key] || 'App-managed value'}`,
+                        style: { marginBottom: '4px' }
+                    }));
+                });
+                addBox(list);
+            } else {
+                addBox(makeElement('div', { text: 'No app data stored' }));
+            }
+
+            addHeading('Raw JSON (location, history and verifications)');
+            let rawText = 'No readable JSON';
+            try {
+                rawText = JSON.stringify({ location, history, verifications }, null, 2);
+            } catch (error) {
+                rawText = 'Could not serialize stored data: ' + (error.message || 'unknown error');
+            }
+            const pre = makeElement('pre', {
+                text: rawText,
+                style: {
+                    background: 'var(--card)', padding: '10px', borderRadius: '6px', maxHeight: '200px',
+                    overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-all', fontFamily: 'monospace',
+                    fontSize: '0.8rem', margin: '0 0 10px 0'
+                }
+            });
+            content.appendChild(pre);
             modal.style.display = 'block';
         },
 
@@ -863,22 +962,48 @@ const UI = (() => {
                 return;
             }
 
-            ELEMENTS.historyContent.innerHTML = `
-                <p style="margin: 0 0 12px 0; font-size: 0.95rem; line-height: 1.6;">${formattedEvent.event}</p>
-                <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.85rem; color: var(--subtext); margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--card);">
-                    <span>📅 ${formattedEvent.formattedDate}</span>
-                    <div style="display:flex; gap:8px; align-items:center;">
-                        ${formattedEvent.link !== '#' ? `<a href="${formattedEvent.link}" target="_blank" style="color: var(--highlight); text-decoration: underline;">🔗 Learn more →</a>` : ''}
-                        <button id="history-share-btn" class="btn-history-share">Share</button>
-                    </div>
-                </div>
-            `;
+            const content = ELEMENTS.historyContent;
+            content.textContent = '';
+            content.appendChild(makeElement('p', {
+                text: String(formattedEvent.event || ''),
+                style: { margin: '0 0 12px 0', fontSize: '0.95rem', lineHeight: '1.6' }
+            }));
 
-            // Attach share handler
-            const shareBtn = document.getElementById('history-share-btn');
-            if (shareBtn) {
-                shareBtn.addEventListener('click', () => this.shareHistoryEvent(formattedEvent));
+            const shares = formattedEvent.link !== '#' && formattedEvent.link !== undefined;
+            const footer = makeElement('div', {
+                style: {
+                    display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                    fontSize: '0.85rem', color: 'var(--subtext)', marginTop: '12px',
+                    paddingTop: '12px', borderTop: '1px solid var(--card)'
+                }
+            });
+            footer.appendChild(makeElement('span', { text: `📅 ${formattedEvent.formattedDate || ''}` }));
+            const actions = makeElement('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } });
+
+            if (shares) {
+                let href = null;
+                try {
+                    const parsed = new URL(formattedEvent.link, window.location.href);
+                    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') href = parsed.href;
+                } catch (error) { /* invalid link from local data: omit it */ }
+                if (href) {
+                    actions.appendChild(makeElement('a', {
+                        text: '🔗 Learn more →',
+                        attrs: { href, target: '_blank', rel: 'noopener noreferrer' },
+                        style: { color: 'var(--highlight)', textDecoration: 'underline' }
+                    }));
+                }
             }
+
+            const shareBtn = makeElement('button', {
+                text: 'Share',
+                className: 'btn-history-share',
+                attrs: { id: 'history-share-btn', type: 'button' }
+            });
+            shareBtn.addEventListener('click', () => this.shareHistoryEvent(formattedEvent));
+            actions.appendChild(shareBtn);
+            footer.appendChild(actions);
+            content.appendChild(footer);
 
             if (ELEMENTS.historySection) {
                 ELEMENTS.historySection.classList.remove('hidden');
@@ -1055,61 +1180,76 @@ const UI = (() => {
         },
 
         /**
-         * Display city search results
+         * Display city search results. Geocoder text is untrusted, so every
+         * label is inserted with textContent and the row action uses a real
+         * event listener rather than inline HTML attributes.
          */
         displayCityResults(results, onCitySelect) {
+            const container = ELEMENTS.citySearchResults;
+            if (!container) return;
+            container.textContent = '';
+            container.style.display = 'block';
+            ELEMENTS.citySearchInput.setAttribute('aria-expanded', 'true');
+
             if (!results || results.length === 0) {
-                ELEMENTS.citySearchResults.innerHTML = '<div style="padding: 12px; color: var(--subtext); font-size: 0.9rem;">No cities found</div>';
-                ELEMENTS.citySearchResults.style.display = 'block';
+                container.appendChild(makeElement('div', {
+                    text: 'No cities found',
+                    style: { padding: '12px', color: 'var(--subtext)', fontSize: '0.9rem' }
+                }));
                 return;
             }
 
-            let html = results.map(city => `
-                <li class="city-result-item" role="option" tabindex="-1"
-                     data-lat="${city.lat}" 
-                     data-lon="${city.lon}" 
-                     data-name="${city.name}"
-                     data-region="${city.region}"
-                     style="padding: 12px; cursor: pointer; border-bottom: 1px solid var(--card); transition: background 0.2s;"
-                     onmouseover="this.style.background=getComputedStyle(document.documentElement).getPropertyValue('--bg')" 
-                     onmouseout="this.style.background=getComputedStyle(document.documentElement).getPropertyValue('--card')">
-                    <div style="font-weight: 600; color: var(--text);">${city.name}</div>
-                    <div style="font-size: 0.85rem; color: var(--subtext);">${city.region ? city.region + ', ' : ''}${city.country}</div>
-                </li>
-            `).join('');
-
-            ELEMENTS.citySearchResults.innerHTML = html;
-            ELEMENTS.citySearchResults.style.display = 'block';
-            ELEMENTS.citySearchInput.setAttribute('aria-expanded', 'true');
-
-            // Add click handlers
-            ELEMENTS.citySearchResults.querySelectorAll('.city-result-item').forEach(item => {
-                item.addEventListener('click', () => {
-                    const lat = parseFloat(item.dataset.lat);
-                    const lon = parseFloat(item.dataset.lon);
-                    const name = item.dataset.name;
-                    const region = item.dataset.region;
-                    const cityName = region ? `${name}-${region}` : name;
-                    
-                    ELEMENTS.citySearchInput.value = item.querySelector('div').textContent;
-                    ELEMENTS.citySearchResults.style.display = 'none';
-                    ELEMENTS.citySearchInput.setAttribute('aria-expanded', 'false');
-                    
-                    if (onCitySelect) {
-                        onCitySelect(lat, lon, cityName);
+            const fragment = document.createDocumentFragment();
+            results.forEach(city => {
+                const name = city.name === null || city.name === undefined ? '' : String(city.name);
+                const region = city.region ? String(city.region) : '';
+                const country = city.country ? String(city.country) : '';
+                const li = makeElement('li', {
+                    className: 'city-result-item',
+                    attrs: { role: 'option', tabindex: '-1' },
+                    style: {
+                        padding: '12px', cursor: 'pointer', borderBottom: '1px solid var(--card)',
+                        transition: 'background 0.2s'
                     }
                 });
+                li.dataset.lat = String(city.lat);
+                li.dataset.lon = String(city.lon);
+                li.appendChild(makeElement('div', {
+                    text: name,
+                    style: { fontWeight: '600', color: 'var(--text)' }
+                }));
+                li.appendChild(makeElement('div', {
+                    text: `${region ? region + ', ' : ''}${country}`,
+                    style: { fontSize: '0.85rem', color: 'var(--subtext)' }
+                }));
 
-                item.addEventListener('keydown', (e) => {
-                    if (e.key === 'Enter') {
-                        item.click();
-                    } else if (e.key === 'Escape') {
-                        ELEMENTS.citySearchResults.style.display = 'none';
+                li.addEventListener('mouseover', () => {
+                    li.style.background = getComputedStyle(document.documentElement).getPropertyValue('--bg');
+                });
+                li.addEventListener('mouseout', () => {
+                    li.style.background = getComputedStyle(document.documentElement).getPropertyValue('--card');
+                });
+                li.addEventListener('click', () => {
+                    const lat = parseFloat(li.dataset.lat);
+                    const lon = parseFloat(li.dataset.lon);
+                    const cityName = region ? `${name}-${region}` : name;
+                    ELEMENTS.citySearchInput.value = name;
+                    container.style.display = 'none';
+                    ELEMENTS.citySearchInput.setAttribute('aria-expanded', 'false');
+                    if (onCitySelect) onCitySelect(lat, lon, cityName);
+                });
+                li.addEventListener('keydown', event => {
+                    if (event.key === 'Enter') {
+                        li.click();
+                    } else if (event.key === 'Escape') {
+                        container.style.display = 'none';
                         ELEMENTS.citySearchInput.setAttribute('aria-expanded', 'false');
                         ELEMENTS.citySearchInput.focus();
                     }
                 });
+                fragment.appendChild(li);
             });
+            container.appendChild(fragment);
         },
 
         /**
@@ -1120,185 +1260,146 @@ const UI = (() => {
         },
 
         /**
-         * Display battle history with accuracy trends
+         * Display verified per-metric comparisons. There is deliberately no
+         * overall winner or "wins" streak: those mixed incompatible units.
          */
         async renderBattleHistory() {
             const container = document.getElementById('battle-history-section');
             if (!container) return;
 
-            container.innerHTML = '<div style="text-align: center; padding: 20px; color: var(--subtext);">⏳ Analyzing historical battles...</div>';
+            container.textContent = 'Analysing stored forecasts…';
             container.style.display = 'block';
 
             try {
-                const history = Storage.getHistoricalForecasts();
-                const historyCount = history ? history.length : 0;
-                console.log(`renderBattleHistory: Found ${historyCount} historical forecasts in storage`);
-                
-                const battles = await Battles.analyzeAllBattles();
-                console.log(`renderBattleHistory: Analysis returned ${battles ? battles.length : 0} battles`);
-                
-                if (!battles || battles.length === 0) {
-                    const today = new Date().toISOString().split('T')[0];
-                    let diagInfo = '';
-                    
-                    if (history && history.length > 0) {
-                        diagInfo = `<div style="font-size: 0.8rem; color: var(--subtext); margin-top: 15px; padding: 10px; background: var(--card); border-radius: 4px;">
-                            <strong>Debug Info:</strong><br/>
-                            Forecasts in storage: ${historyCount}<br/>
-                            Today's date: ${today}<br/>
-                            Forecast dates: ${history.map(h => h.savedDate).join(', ')}<br/>
-                            <em>Check browser console for detailed analysis logs</em>
-                        </div>`;
-                    }
-                    
-                    container.innerHTML = `
-                        <div style="text-align: center; padding: 30px; color: var(--subtext);">
-                            <div style="font-size: 2rem; margin-bottom: 10px;">📊</div>
-                            <div style="font-size: 1.1rem; font-weight: 600; margin-bottom: 8px;">No Battle Results Yet</div>
-                            <div style="font-size: 0.9rem;">
-                                ${historyCount === 0 
-                                    ? 'Visit the page daily to build up your forecast accuracy history!' 
-                                    : 'Battles are being analyzed. Check back in a moment!'}
-                            </div>
-                            ${diagInfo}
-                        </div>
-                    `;
+                const summary = Battles.getSummary();
+                container.textContent = '';
+                const wrap = makeElement('div', { style: { padding: '20px' } });
+                wrap.appendChild(makeElement('h3', {
+                    text: 'Verified forecast comparisons',
+                    style: { margin: '0 0 12px 0', fontSize: '1.35rem', color: 'var(--text)' }
+                }));
+                wrap.appendChild(makeElement('p', {
+                    text: 'Saved forecasts are compared with Open-Meteo historical (reanalysis) observations after the forecast day has ended in the location\'s own time zone. Only days where both models and the observation have valid values are scored, separately for each metric. There is no overall winner: temperature errors are in degrees Celsius and precipitation amount errors are in millimetres.'
+                }));
+                wrap.appendChild(makeElement('p', {
+                    text: `Verified forecast days: ${summary.verifiedDays}. Awaiting archive data: ${summary.pendingCandidates}. Stored forecast snapshots: ${summary.totalRecords}.`
+                }));
+                if (summary.legacyRecords > 0) {
+                    wrap.appendChild(makeElement('p', {
+                        text: `${summary.legacyRecords} legacy record(s) are kept for reference but flagged unverified. Their location, probability window or provenance is ambiguous, so they are not scored and old win totals are not carried forward.`
+                    }));
+                }
+                if (summary.verifiedDays > 0 && summary.pendingCandidates > 0) {
+                    wrap.appendChild(makeElement('p', {
+                        text: 'Some completed forecast days are still awaiting historical data. Archive data can arrive late. They are not counted as zero error or dry weather.'
+                    }));
+                }
+
+                if (summary.verifiedDays === 0) {
+                    wrap.appendChild(makeElement('h4', { text: 'No verified forecasts yet' }));
+                    wrap.appendChild(makeElement('p', {
+                        text: summary.totalRecords === 0
+                            ? 'Forecasts are saved automatically when you visit. A forecast is compared only after its day has ended in the forecast location\'s time zone and historical data for that day is available.'
+                            : 'Your forecast is stored. Verification starts after the forecast day has ended in the location\'s time zone and the historical archive has data for it. Pending days are shown above and are never silently counted as zero error.'
+                    }));
+                    container.appendChild(wrap);
                     return;
                 }
 
-                const trends = Battles.calculateTrends(battles);
-                const modelAName = battles[0]?.modelA || 'Model A';
-                const modelBName = battles[0]?.modelB || 'Model B';
-                
-                // Build HTML - Summary at top level (always visible)
-                let html = '<div style="padding: 20px;">';
-                
-                // Header
-                html += '<div style="margin-bottom: 20px;">';
-                    html += '<h3 style="margin: 0 0 15px 0; font-size: 1.5rem; color: var(--text);">⚔️ Weather Model Battles</h3>';
-                
-                // Summary score boxes
-                html += '<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 15px;">';
-                
-                html += `
-                    <div style="background: color-mix(in srgb, var(--highlight) 12%, transparent); padding: 12px; border-radius: 8px; text-align: center; border-left: 4px solid var(--highlight);">
-                        <div style="font-size: 0.85rem; color: var(--highlight); margin-bottom: 4px;">Wins</div>
-                        <div style="font-size: 1.6rem; font-weight: bold; color: var(--highlight);">${trends.winsA}</div>
-                        <div style="font-size: 0.75rem; color: var(--highlight);">${modelAName}</div>
-                    </div>
-                    <div style="background: color-mix(in srgb, var(--accent) 12%, transparent); padding: 12px; border-radius: 8px; text-align: center; border-left: 4px solid var(--accent);">
-                        <div style="font-size: 0.85rem; color: var(--accent); margin-bottom: 4px;">Wins</div>
-                        <div style="font-size: 1.6rem; font-weight: bold; color: var(--accent);">${trends.winsB}</div>
-                        <div style="font-size: 0.75rem; color: var(--accent);">${modelBName}</div>
-                    </div>
-                    <div style="background: var(--card); padding: 12px; border-radius: 8px; text-align: center; border-left: 4px solid var(--subtext);">
-                        <div style="font-size: 0.85rem; color: var(--subtext); margin-bottom: 4px;">Ties</div>
-                        <div style="font-size: 1.6rem; font-weight: bold; color: var(--subtext);">${trends.ties}</div>
-                    </div>
-                `;
-                html += '</div>';
-                html += '</div>';
-                
-                // Collapsible details section
-                html += '<details style="margin-top: 15px;">';
-                html += '<summary style="cursor: pointer; font-weight: 600; font-size: 1rem; padding: 8px 0; list-style-position: outside; color: var(--text);">📋 View Detailed Analysis</summary>';
-                
-                html += '<div style="margin-top: 12px;">';
-                
-                // Average errors
-                html += '<div style="background: var(--bg); padding: 15px; border-radius: 8px; margin-bottom: 15px;">';
-                html += '<div style="font-weight: 600; margin-bottom: 10px; color: var(--text);">📈 Average Prediction Errors</div>';
-                html += '<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 0.9rem;">';
-                html += `
-                    <div>
-                        <div style="color: var(--highlight); font-weight: 600; margin-bottom: 5px;">${modelAName}</div>
-                        <div>Temp Max: ±${trends.avgErrorA.tempMax.toFixed(1)}°C</div>
-                        <div>Temp Min: ±${trends.avgErrorA.tempMin.toFixed(1)}°C</div>
-                        <div>Precip: ±${trends.avgErrorA.precip.toFixed(1)}mm</div>
-                    </div>
-                    <div>
-                        <div style="color: var(--accent); font-weight: 600; margin-bottom: 5px;">${modelBName}</div>
-                        <div>Temp Max: ±${trends.avgErrorB.tempMax.toFixed(1)}°C</div>
-                        <div>Temp Min: ±${trends.avgErrorB.tempMin.toFixed(1)}°C</div>
-                        <div>Precip: ±${trends.avgErrorB.precip.toFixed(1)}mm</div>
-                    </div>
-                `;
-                html += '</div>';
-                html += '</div>';
-                
-                // Battle timeline
-                html += '<div style="margin-bottom: 15px; font-weight: 600; color: var(--text);">📅 Battle Timeline</div>';
-                html += '<div style="max-height: 400px; overflow-y: auto;">';
-                
-                battles.forEach((battle, index) => {
-                    const bgColor = battle.overallWinner === 'A' ? 'color-mix(in srgb, var(--highlight) 12%, transparent)' : 
-                                   battle.overallWinner === 'B' ? 'color-mix(in srgb, var(--accent) 12%, transparent)' : 'color-mix(in srgb, var(--card) 90%, transparent)';
-                    const borderColor = battle.overallWinner === 'A' ? 'var(--highlight)' : 
-                                       battle.overallWinner === 'B' ? 'var(--accent)' : 'var(--subtext)';
-                    
-                    html += `<div style="background: ${bgColor}; border-left: 4px solid ${borderColor}; padding: 12px; margin-bottom: 10px; border-radius: 6px;">';`;
-                    html += `<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">`;
-                    html += `<div style="font-weight: 600; color: var(--text);">`;
-                    html += `${battle.date}`;
-                    if (battle.leadDays !== undefined && battle.leadDays > 0) {
-                        html += ` <span style="font-size: 0.75rem; color: var(--subtext);">(forecast from ${battle.forecastDate}, +${battle.leadDays}d)</span>`;
-                    }
-                    html += `</div>`;
-                    html += `<div style="font-size: 0.9rem; color: var(--subtext);">`;
-                    if (battle.overallWinner === 'A') html += `🏆 ${battle.modelA}`;
-                    else if (battle.overallWinner === 'B') html += `🏆 ${battle.modelB}`;
-                    else html += '🤝 Tie';
-                    html += `</div>`;
-                    html += `</div>`;
-                    
-                    // Actual weather
-                    html += `<div style="font-size: 0.85rem; color: var(--subtext); margin-bottom: 8px;">`;
-                    html += `<strong>Actual:</strong> ${battle.actual.tempMax?.toFixed(1) || '?'}° / ${battle.actual.tempMin?.toFixed(1) || '?'}° | ${battle.actual.precip?.toFixed(1) || '0'}mm rain`;
-                    html += `</div>`;
-                    
-                    // Predictions and errors
-                    html += `<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 0.85rem;">`;
-                    
-                    html += `<div style="background: color-mix(in srgb, var(--card) 85%, transparent); padding: 8px; border-radius: 4px;">`;
-                    html += `<div style="color: var(--highlight); font-weight: 600; margin-bottom: 4px;">${battle.modelA}</div>`;
-                    html += `<div>Predicted: ${battle.predicted.modelA.tempMax?.toFixed(1) || '?'}° / ${battle.predicted.modelA.tempMin?.toFixed(1) || '?'}° | ${battle.predicted.modelA.precip?.toFixed(1) || '0'}mm</div>`;
-                    html += `<div style="color: var(--subtext); font-size: 0.8rem;">`;
-                    html += `Error: ${battle.errors.modelA.tempMax !== null ? '±' + battle.errors.modelA.tempMax.toFixed(1) + '°' : '—'} / `;
-                    html += `${battle.errors.modelA.tempMin !== null ? '±' + battle.errors.modelA.tempMin.toFixed(1) + '°' : '—'} | `;
-                    html += `${battle.errors.modelA.precip !== null ? '±' + battle.errors.modelA.precip.toFixed(1) + 'mm' : '—'}`;
-                    html += `</div>`;
-                    html += `</div>`;
-                    
-                    html += `<div style="background: color-mix(in srgb, var(--card) 85%, transparent); padding: 8px; border-radius: 4px;">`;
-                    html += `<div style="color: var(--accent); font-weight: 600; margin-bottom: 4px;">${battle.modelB}</div>`;
-                    html += `<div>Predicted: ${battle.predicted.modelB.tempMax?.toFixed(1) || '?'}° / ${battle.predicted.modelB.tempMin?.toFixed(1) || '?'}° | ${battle.predicted.modelB.precip?.toFixed(1) || '0'}mm</div>`;
-                    html += `<div style="color: var(--subtext); font-size: 0.8rem;">`;
-                    html += `Error: ${battle.errors.modelB.tempMax !== null ? '±' + battle.errors.modelB.tempMax.toFixed(1) + '°' : '—'} / `;
-                    html += `${battle.errors.modelB.tempMin !== null ? '±' + battle.errors.modelB.tempMin.toFixed(1) + '°' : '—'} | `;
-                    html += `${battle.errors.modelB.precip !== null ? '±' + battle.errors.modelB.precip.toFixed(1) + 'mm' : '—'}`;
-                    html += `</div>`;
-                    html += `</div>`;
-                    
-                    html += `</div>`;
-                    html += `</div>`;
+                const names = summary.days[0]?.models || { A: { name: 'Model A' }, B: { name: 'Model B' } };
+                const summaryTable = makeElement('table', { className: 'forecast-table' });
+                summaryTable.appendChild(makeElement('caption', {
+                    text: 'Mean absolute error on common valid days, by metric (lower is closer to the observation; this is not an overall winner)'
+                }));
+                const thead = makeElement('thead');
+                const hr = makeElement('tr');
+                for (const label of ['Measure', names.A.name, names.B.name, 'Common valid days', 'Excluded days']) {
+                    hr.appendChild(makeElement('th', { text: label, attrs: { scope: 'col' } }));
+                }
+                thead.appendChild(hr);
+                summaryTable.appendChild(thead);
+                const stb = makeElement('tbody');
+                for (const key of ['tempMax', 'tempMin', 'precipAmount']) {
+                    const m = summary.metrics[key];
+                    const tr = makeElement('tr');
+                    tr.appendChild(makeElement('th', { text: `${m.label} (${m.unit})`, attrs: { scope: 'row' } }));
+                    tr.appendChild(makeElement('td', { text: m.count > 0 ? `${formatMetricValue(m.a)} ${m.unit}` : 'Not scored' }));
+                    tr.appendChild(makeElement('td', { text: m.count > 0 ? `${formatMetricValue(m.b)} ${m.unit}` : 'Not scored' }));
+                    tr.appendChild(makeElement('td', { text: String(m.count) }));
+                    tr.appendChild(makeElement('td', { text: String(m.excluded) }));
+                    stb.appendChild(tr);
+                }
+                summaryTable.appendChild(stb);
+                wrap.appendChild(summaryTable);
+                wrap.appendChild(makeElement('p', {
+                    style: { fontSize: '0.8rem', color: 'var(--subtext)' },
+                    text: 'The summary above mixes lead times. Compare models only on the same valid days and lead time; see the by-lead detail below. Missing forecasts or observations are excluded, never treated as a loss.'
+                }));
+
+                const leadDetails = makeElement('details', {
+                    style: { marginTop: '12px' },
+                    children: [makeElement('summary', { text: 'Results by lead time' })]
                 });
-                
-                html += '</div>';
-                
-                html += '</div>';
-                html += '</details>';
-                html += '</div>';
-                
-                container.innerHTML = html;
+                for (const key of ['tempMax', 'tempMin', 'precipAmount']) {
+                    const m = summary.metrics[key];
+                    if (!m.byLead || m.byLead.length === 0) continue;
+                    const t = makeElement('table', { className: 'forecast-table' });
+                    t.appendChild(makeElement('caption', { text: `${m.label}: mean absolute error by lead time (common valid days only)` }));
+                    const h = makeElement('thead');
+                    const r = makeElement('tr');
+                    for (const label of ['Lead time (days)', names.A.name, names.B.name, 'Common valid days']) {
+                        r.appendChild(makeElement('th', { text: label, attrs: { scope: 'col' } }));
+                    }
+                    h.appendChild(r);
+                    t.appendChild(h);
+                    const tb = makeElement('tbody');
+                    for (const bucket of m.byLead) {
+                        const tr = makeElement('tr');
+                        tr.appendChild(makeElement('th', { text: String(bucket.leadDays), attrs: { scope: 'row' } }));
+                        tr.appendChild(makeElement('td', { text: `${formatMetricValue(bucket.a)} ${m.unit}` }));
+                        tr.appendChild(makeElement('td', { text: `${formatMetricValue(bucket.b)} ${m.unit}` }));
+                        tr.appendChild(makeElement('td', { text: String(bucket.count) }));
+                        tb.appendChild(tr);
+                    }
+                    t.appendChild(tb);
+                    leadDetails.appendChild(t);
+                }
+                wrap.appendChild(leadDetails);
+
+                wrap.appendChild(makeElement('h4', { text: 'Verified days' }));
+                const recent = summary.days.slice(0, 30);
+                recent.forEach((result, index) => {
+                    const det = makeElement('details', { style: { marginBottom: '10px' } });
+                    det.open = index === 0 && recent.length === 1;
+                    det.appendChild(makeElement('summary', {
+                        style: { fontWeight: '600', cursor: 'pointer' },
+                        text: `${result.date} — forecast saved ${result.savedDate}` +
+                            (Number.isFinite(result.leadDays) ? `, lead time ${result.leadDays} day${result.leadDays === 1 ? '' : 's'}` : '')
+                    }));
+                    det.appendChild(buildVerificationDayDetails(result));
+                    wrap.appendChild(det);
+                });
+                if (summary.days.length > recent.length) {
+                    wrap.appendChild(makeElement('p', {
+                        text: `Showing the ${recent.length} most recent verified forecast days.`
+                    }));
+                }
+                wrap.appendChild(makeElement('p', {
+                    style: { fontSize: '0.8rem', color: 'var(--subtext)' },
+                    text: 'Method: probability is not scored because the provider value is a maximum hourly probability, not a whole-day event probability. Temperature and precipitation amount use mean absolute error. These are educational comparisons, not an official forecast, warning service or decision-support tool.'
+                }));
+
+                container.appendChild(wrap);
             } catch (error) {
                 console.error('Failed to render battle history:', error);
-                container.innerHTML = `
-                    <div style="text-align: center; padding: 30px; color: var(--accent);">
-                        <div style="font-size: 1.5rem; margin-bottom: 10px;">⚠️</div>
-                        <div>Failed to load battle history</div>
-                        <div style="font-size: 0.85rem; margin-top: 8px; color: var(--subtext);">${error.message}</div>
-                    </div>
-                `;
+                container.textContent = '';
+                const wrap = makeElement('div', { style: { padding: '20px', color: 'var(--accent)' } });
+                wrap.appendChild(makeElement('p', { text: 'Failed to load forecast comparisons.' }));
+                wrap.appendChild(makeElement('p', {
+                    style: { fontSize: '0.85rem', color: 'var(--subtext)' },
+                    text: error.message || 'Unknown error'
+                }));
+                container.appendChild(wrap);
             }
         },
 
@@ -1416,9 +1517,16 @@ const UI = (() => {
                     sourceLabel = 'Open-Meteo & Environment Canada';
                 }
             }
-            details.push(`<span style="font-size: 0.85rem; color: var(--subtext);">${sourceLabel}</span>`);
-
-            detailsEl.innerHTML = details.join(' &nbsp;•&nbsp; ');
+            detailsEl.textContent = '';
+            details.forEach((text, index) => {
+                if (index > 0) detailsEl.appendChild(document.createTextNode(' • '));
+                detailsEl.appendChild(document.createTextNode(text));
+            });
+            if (details.length > 0) detailsEl.appendChild(document.createTextNode(' • '));
+            detailsEl.appendChild(makeElement('span', {
+                text: sourceLabel,
+                style: { fontSize: '0.85rem', color: 'var(--subtext)' }
+            }));
         },
 
         /**
@@ -1470,13 +1578,153 @@ const UI = (() => {
                 details.push(`${I18n.t('ui.precipitation') || 'Precipitation'}: ${precip.toFixed(1)} ${precipUnit}`);
             }
 
-            detailsEl.innerHTML = details.join('<br>');
+            detailsEl.textContent = '';
+            details.forEach((text, index) => {
+                if (index > 0) detailsEl.appendChild(document.createElement('br'));
+                detailsEl.appendChild(document.createTextNode(text));
+            });
+        },
+
+        /**
+         * Render Environment Canada alert states honestly.
+         * Only a successful, current feed with an explicit no-alert entry can
+         * say there are no watches or warnings. Failures and stale feeds say so.
+         */
+        renderAlerts(result) {
+            const section = document.getElementById('weather-alerts-section');
+            const content = document.getElementById('alerts-content');
+            const heading = document.getElementById('alerts-heading');
+            if (!section || !content || !heading) return;
+
+            const state = (result && result.state) || 'unavailable';
+            section.classList.remove('hidden');
+            section.dataset.state = state;
+            content.textContent = '';
+
+            const addParagraph = (text, options = {}) => {
+                const p = makeElement('p', { text, ...options });
+                content.appendChild(p);
+                return p;
+            };
+            const addExternalLink = (href, label) => {
+                if (!href) return null;
+                let url;
+                try { url = new URL(href); } catch (error) { return null; }
+                if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+                const a = makeElement('a', { text: label, attrs: { href: url.href, target: '_blank', rel: 'noopener noreferrer' } });
+                return a;
+            };
+            const appendTime = (iso, prefix) => {
+                const ms = Date.parse(iso);
+                if (!Number.isFinite(ms)) return;
+                const locale = (typeof I18n !== 'undefined' && I18n.getCurrentLanguage && I18n.getCurrentLanguage() === 'fr') ? 'fr-CA' : 'en-CA';
+                const text = new Date(ms).toLocaleString(locale, {
+                    year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
+                });
+                const p = makeElement('p');
+                p.appendChild(document.createTextNode(prefix + ' '));
+                p.appendChild(makeElement('time', { text, attrs: { datetime: new Date(ms).toISOString() } }));
+                content.appendChild(p);
+            };
+
+            if (state === 'loading') {
+                heading.textContent = 'Weather alerts — Environment Canada';
+                addParagraph('Checking Environment Canada alerts…');
+                return;
+            }
+
+            if (state === 'unsupported') {
+                heading.textContent = 'Weather alerts';
+                addParagraph('Risky Weather does not have an official alerts integration for this location. This is not a statement that no alerts are in effect.');
+                const link = addExternalLink(result && result.officialUrl, 'Check the official forecast and warning service for this location');
+                if (link) content.appendChild(link);
+                addParagraph('Risky Weather is an educational tool and does not issue weather alerts.');
+                return;
+            }
+
+            if (state === 'unavailable') {
+                heading.textContent = 'Weather alerts unavailable';
+                addParagraph('Environment Canada alerts could not be loaded. Risky Weather cannot tell whether alerts are in effect.');
+                addParagraph((result && result.reason) || 'No usable alert feed response was received.');
+                const link = addExternalLink(result && result.officialUrl, 'Check Environment Canada alerts directly');
+                if (link) {
+                    const p = makeElement('p');
+                    p.appendChild(link);
+                    content.appendChild(p);
+                }
+                addParagraph('Risky Weather is an educational tool and does not issue weather alerts.');
+                return;
+            }
+
+            const renderAlertList = alerts => {
+                if (!Array.isArray(alerts) || alerts.length === 0) return;
+                const list = makeElement('ul', { style: { listStyle: 'none', padding: '0', margin: '10px 0' } });
+                alerts.forEach(alert => {
+                    const li = makeElement('li', { style: { marginBottom: '12px', paddingBottom: '10px', borderBottom: '1px solid var(--border-color, #e0e0e0)' } });
+                    const title = makeElement('h3', { style: { margin: '0 0 4px 0', fontSize: '1rem' }, text: alert.title });
+                    if (alert.link && typeof Alerts !== 'undefined' && Alerts.isTrustedAlertLink(alert.link)) {
+                        title.textContent = '';
+                        title.appendChild(makeElement('a', { text: alert.title, attrs: { href: alert.link, target: '_blank', rel: 'noopener noreferrer' } }));
+                    }
+                    li.appendChild(title);
+                    if (alert.summary) li.appendChild(makeElement('p', { text: alert.summary, style: { margin: '4px 0' } }));
+                    if (alert.updated) {
+                        const ms = Date.parse(alert.updated);
+                        if (Number.isFinite(ms)) {
+                            const p = makeElement('p', { style: { fontSize: '0.8rem', color: 'var(--subtext)', margin: '4px 0' } });
+                            p.appendChild(document.createTextNode('Environment Canada updated this alert: '));
+                            p.appendChild(makeElement('time', { text: new Date(ms).toLocaleString(), attrs: { datetime: new Date(ms).toISOString() } }));
+                            li.appendChild(p);
+                        }
+                    }
+                    if (alert.link && !alert.link.startsWith('https://')) {
+                        // Trusted links are already https; this is defensive only.
+                    }
+                    list.appendChild(li);
+                });
+                content.appendChild(list);
+            };
+
+            if (state === 'stale') {
+                heading.textContent = 'Environment Canada alerts may be out of date';
+                addParagraph('This Environment Canada feed response is stale (last updated more than 24 hours ago).');
+                appendTime(result.feedUpdatedAt, 'Feed last updated:');
+                addParagraph(result.staleKind === 'active'
+                    ? 'It last listed the alerts below. They may no longer be active — check Environment Canada for current alerts.'
+                    : 'It last reported no watches or warnings in effect. That report may no longer be current — check Environment Canada.');
+                renderAlertList(result.alerts);
+            } else if (state === 'active') {
+                heading.textContent = 'Active weather alerts — Environment Canada';
+                addParagraph('Environment Canada publishes these alerts for the location feed. Check the linked official alert for the affected area.');
+                renderAlertList(result.alerts);
+            } else if (state === 'none') {
+                heading.textContent = 'No alerts in the Environment Canada feed';
+                addParagraph('Environment Canada\'s feed for this location reports no watches or warnings in effect' +
+                    (result.feedUpdatedAt ? ' as of the feed update below' : '') + '.');
+                addParagraph('This covers the area served by this feed; it is not a guarantee of safe weather. Check Environment Canada for current warnings.');
+            }
+
+            if (result.feedTitle) addParagraph('Feed: ' + result.feedTitle, { style: { fontSize: '0.8rem', color: 'var(--subtext)' } });
+            if (state !== 'stale') appendTime(result.feedUpdatedAt, 'Feed last updated:');
+            if (result.fetchedAt) appendTime(result.fetchedAt, 'Checked:');
+
+            const sourceUrl = (result.state === 'active' || result.state === 'none' || result.state === 'stale')
+                ? (result.sourceUrl || result.officialUrl)
+                : result.officialUrl;
+            const sourceLink = addExternalLink(sourceUrl, 'Official source: Environment Canada');
+            const attribution = makeElement('p', { style: { fontSize: '0.8rem', color: 'var(--subtext)' } });
+            if (sourceLink) {
+                attribution.appendChild(sourceLink);
+                attribution.appendChild(document.createTextNode('. '));
+            }
+            attribution.appendChild(document.createTextNode('Risky Weather is an educational tool and does not issue official weather alerts. This page is not fully WCAG 2.2 AA compliant.'));
+            content.appendChild(attribution);
         },
 
         /**
          * Render Actions Panel
          */
-        renderActionsPanel(actions, location) {
+        renderActionsPanel(actions, location, mode = 'real') {
             if (!ELEMENTS.actionsSection) return;
 
             if (!actions || actions.length === 0) {
@@ -1485,57 +1733,100 @@ const UI = (() => {
             }
 
             ELEMENTS.actionsSection.classList.remove('hidden');
-
-            const html = actions.map(action => {
-                const severityClass = action.severity === 'urgent' ? 'action-urgent' : 
-                                     action.severity === 'important' ? 'action-important' : 
-                                     'action-info';
-                
-                const easterEggHtml = action.easterEgg && action.easterEggText ? 
-                    `<div style="margin-top: 8px; padding: 8px; background: color-mix(in srgb, #FFD700 20%, transparent); border-left: 3px solid #FFD700; border-radius: 3px; font-size: 0.9rem; color: var(--text);"><strong>🥚 Easter egg:</strong> ${action.easterEggText}</div>` : '';
-                
-                return `
-                    <div class="action-card ${severityClass}" data-action-id="${action.id}">
-                        <div style="display: flex; justify-content: space-between; align-items: start; gap: 12px;">
-                            <div style="flex: 1;">
-                                <div style="font-size: 1.1rem; font-weight: 600; margin-bottom: 4px; color: var(--text);">${action.title}</div>
-                                <div style="font-size: 0.95rem; color: var(--text); margin-bottom: 8px; line-height: 1.4;">${action.description}</div>
-                                <div style="font-size: 0.8rem; color: var(--subtext); font-style: italic;">Why: ${action.why}</div>
-                                ${action.timeframe ? `<div style="font-size: 0.8rem; color: var(--subtext); margin-top: 4px;"><strong>When:</strong> ${action.timeframe}</div>` : ''}
-                            </div>
-                        </div>
-                        ${easterEggHtml}
-                        <div style="display: flex; gap: 8px; margin-top: 12px;">
-                            <button class="action-btn action-btn-done" onclick="UI.dismissAction('${action.id}', '${location.lat},${location.lon}', ${action.dismissTTLHours})">Done</button>
-                            ${action.remindLaterTTLHours ? `<button class="action-btn action-btn-remind" onclick="UI.dismissAction('${action.id}', '${location.lat},${location.lon}', ${action.remindLaterTTLHours})">Remind later</button>` : ''}
-                        </div>
-                    </div>
-                `;
-            }).join('');
-
             const container = ELEMENTS.actionsSection.querySelector('#actions-content');
-            if (container) {
-                container.innerHTML = html;
-            }
+            if (!container) return;
+            container.textContent = '';
+
+            container.appendChild(makeElement('p', {
+                text: 'Illustrative suggestions generated from simple forecast thresholds. They are not official safety advice; check official warnings and use your own judgment.',
+                style: { fontSize: '0.85rem', color: 'var(--subtext)', marginTop: '0' }
+            }));
+
+            actions.forEach(action => {
+                const severityClass = action.severity === 'urgent' ? 'action-urgent' :
+                    action.severity === 'important' ? 'action-important' : 'action-info';
+                const card = makeElement('div', { className: `action-card ${severityClass}` });
+                card.dataset.actionId = action.id || '';
+
+                const header = makeElement('div', {
+                    style: { display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: '12px' }
+                });
+                const body = makeElement('div', { style: { flex: '1' } });
+                body.appendChild(makeElement('div', {
+                    text: action.title || '',
+                    style: { fontSize: '1.1rem', fontWeight: '600', marginBottom: '4px', color: 'var(--text)' }
+                }));
+                body.appendChild(makeElement('div', {
+                    text: action.description || '',
+                    style: { fontSize: '0.95rem', color: 'var(--text)', marginBottom: '8px', lineHeight: '1.4' }
+                }));
+                body.appendChild(makeElement('div', {
+                    text: 'Why: ' + (action.why || ''),
+                    style: { fontSize: '0.8rem', color: 'var(--subtext)', fontStyle: 'italic' }
+                }));
+                if (action.timeframe) {
+                    body.appendChild(makeElement('div', {
+                        text: 'When: ' + action.timeframe,
+                        style: { fontSize: '0.8rem', color: 'var(--subtext)', marginTop: '4px' }
+                    }));
+                }
+                header.appendChild(body);
+                card.appendChild(header);
+
+                if (action.easterEgg && action.easterEggText) {
+                    card.appendChild(makeElement('div', {
+                        text: 'Easter egg: ' + action.easterEggText,
+                        style: {
+                            marginTop: '8px', padding: '8px', borderRadius: '3px',
+                            borderLeft: '3px solid #FFD700', fontSize: '0.9rem', color: 'var(--text)',
+                            background: 'color-mix(in srgb, #FFD700 20%, transparent)'
+                        }
+                    }));
+                }
+
+                const buttonRow = makeElement('div', { style: { display: 'flex', gap: '8px', marginTop: '12px' } });
+                const doneBtn = makeElement('button', {
+                    className: 'action-btn action-btn-done',
+                    text: 'Done',
+                    attrs: { type: 'button' }
+                });
+                doneBtn.addEventListener('click', () => {
+                    this.dismissAction(action.id, `${location.lat},${location.lon}`, action.dismissTTLHours, mode);
+                });
+                buttonRow.appendChild(doneBtn);
+                if (action.remindLaterTTLHours) {
+                    const remindBtn = makeElement('button', {
+                        className: 'action-btn action-btn-remind',
+                        text: 'Remind later',
+                        attrs: { type: 'button' }
+                    });
+                    remindBtn.addEventListener('click', () => {
+                        this.dismissAction(action.id, `${location.lat},${location.lon}`, action.remindLaterTTLHours, mode);
+                    });
+                    buttonRow.appendChild(remindBtn);
+                }
+                card.appendChild(buttonRow);
+                container.appendChild(card);
+            });
         },
 
         /**
          * Handle action dismissal
          */
-        dismissAction(actionId, locationKey, ttlHours) {
-            Actions.dismissAction(actionId, locationKey, ttlHours);
-            
+        dismissAction(actionId, locationKey, ttlHours, mode = 'real') {
+            Actions.dismissAction(actionId, locationKey, ttlHours, mode);
+
             // Remove from DOM
-            const card = document.querySelector(`[data-action-id="${actionId}"]`);
+            const card = document.querySelector(`[data-action-id="${String(actionId).replace(/["\\]/g, '\\$&')}"]`);
             if (card) {
                 card.style.opacity = '0.5';
                 card.style.pointerEvents = 'none';
                 setTimeout(() => {
                     card.remove();
-                    
+
                     // Hide section if no actions remain
                     const container = document.getElementById('actions-content');
-                    if (container && container.children.length === 0) {
+                    if (container && !container.querySelector('.action-card')) {
                         ELEMENTS.actionsSection.classList.add('hidden');
                     }
                 }, 300);
@@ -1547,62 +1838,84 @@ const UI = (() => {
          */
         showScenarioBadge(badgeInfo) {
             if (!ELEMENTS.scenarioBadge) return;
-            
+
             if (!badgeInfo || !badgeInfo.show) {
                 ELEMENTS.scenarioBadge.style.display = 'none';
                 return;
             }
 
             ELEMENTS.scenarioBadge.style.display = 'flex';
-            ELEMENTS.scenarioBadge.innerHTML = `
-                <div style="flex: 1;">
-                    <strong style="color: #FF9800;">🧪 ${badgeInfo.text}</strong>
-                </div>
-                <button onclick="Scenario.clearOverrides(); location.reload();" style="
-                    background: none;
-                    border: none;
-                    color: #FF9800;
-                    cursor: pointer;
-                    font-weight: 600;
-                    padding: 0;
-                ">Clear</button>
-            `;
+            ELEMENTS.scenarioBadge.setAttribute('role', 'status');
+            ELEMENTS.scenarioBadge.textContent = '';
+
+            const textWrap = makeElement('div', { style: { flex: '1' } });
+            textWrap.appendChild(makeElement('strong', {
+                text: '🧪 ' + (badgeInfo.text || ''),
+                style: { color: '#FF9800' }
+            }));
+            const clearBtn = makeElement('button', {
+                text: 'Clear',
+                attrs: { type: 'button' },
+                style: {
+                    background: 'none', border: 'none', color: '#FF9800', cursor: 'pointer',
+                    fontWeight: '600', padding: '0'
+                }
+            });
+            clearBtn.addEventListener('click', () => {
+                Scenario.clearOverrides();
+                location.reload();
+            });
+            ELEMENTS.scenarioBadge.appendChild(textWrap);
+            ELEMENTS.scenarioBadge.appendChild(clearBtn);
         },
 
         /**
-         * Show debug section
+         * Show debug section. Values come from URL overrides, storage and
+         * actions; they are inserted as text, never as HTML.
          */
         showDebugInfo(debugInfo) {
-            if (!ELEMENTS.debugSection) return;
+            if (!ELEMENTS.debugSection || !debugInfo) return;
+            ELEMENTS.debugSection.textContent = '';
 
-            const html = `
-                <details>
-                    <summary style="cursor: pointer; font-weight: 600; padding: 8px 0;">🐛 Debug Info</summary>
-                    <div style="margin-top: 12px; font-size: 0.85rem; line-height: 1.6; color: var(--subtext); background: var(--card); padding: 12px; border-radius: 6px; max-height: 400px; overflow-y: auto;">
-                        <div><strong>Mode:</strong> ${debugInfo.mode}</div>
-                        ${debugInfo.scenario ? `<div><strong>Scenario:</strong> ${debugInfo.scenario}</div>` : ''}
-                        <div><strong>Overrides active:</strong> ${debugInfo.overridesActive}</div>
-                        <div style="margin-top: 12px;"><strong>Candidates (${debugInfo.candidates.length}):</strong></div>
-                        <ul style="margin: 4px 0 0 20px;">
-                            ${debugInfo.candidates.map(a => `<li>${a.type}: ${a.title}</li>`).join('')}
-                        </ul>
-                        <div style="margin-top: 12px;"><strong>Actionable (${debugInfo.filtered.length}):</strong></div>
-                        <ul style="margin: 4px 0 0 20px;">
-                            ${debugInfo.filtered.map(a => `<li>${a.type}: ${a.title}</li>`).join('')}
-                        </ul>
-                        ${Object.keys(debugInfo.dismissed).length > 0 ? `
-                            <div style="margin-top: 12px;"><strong>Dismissed (by TTL):</strong></div>
-                            <ul style="margin: 4px 0 0 20px;">
-                                ${Object.entries(debugInfo.dismissed).map(([id, info]) => 
-                                    `<li>${id} (expires in ${Math.round((info.ttlHours * 3600000 - (Date.now() - info.dismissedAt)) / 3600000)} hrs)</li>`
-                                ).join('')}
-                            </ul>
-                        ` : ''}
-                    </div>
-                </details>
-            `;
+            const details = makeElement('details');
+            details.appendChild(makeElement('summary', {
+                text: '🐛 Debug Info',
+                style: { cursor: 'pointer', fontWeight: '600', padding: '8px 0' }
+            }));
+            const body = makeElement('div', {
+                style: {
+                    marginTop: '12px', fontSize: '0.85rem', lineHeight: '1.6', color: 'var(--subtext)',
+                    background: 'var(--card)', padding: '12px', borderRadius: '6px',
+                    maxHeight: '400px', overflowY: 'auto'
+                }
+            });
+            body.appendChild(makeElement('div', { text: 'Mode: ' + (debugInfo.mode || '') }));
+            if (debugInfo.scenario) body.appendChild(makeElement('div', { text: 'Scenario: ' + debugInfo.scenario }));
+            body.appendChild(makeElement('div', { text: 'Overrides active: ' + debugInfo.overridesActive }));
 
-            ELEMENTS.debugSection.innerHTML = html;
+            const addList = (label, items, renderItem) => {
+                body.appendChild(makeElement('div', { text: `${label} (${items.length}):`, style: { marginTop: '12px', fontWeight: '600' } }));
+                if (!items.length) return;
+                const ul = makeElement('ul', { style: { margin: '4px 0 0 20px' } });
+                items.forEach(item => {
+                    const li = document.createElement('li');
+                    if (typeof renderItem === 'function') li.textContent = renderItem(item);
+                    else li.textContent = String(item);
+                    ul.appendChild(li);
+                });
+                body.appendChild(ul);
+            };
+            addList('Candidates', debugInfo.candidates || [], a => `${a.type}: ${a.title}`);
+            addList('Actionable', debugInfo.filtered || [], a => `${a.type}: ${a.title}`);
+
+            const dismissedEntries = Object.entries(debugInfo.dismissed || {});
+            if (dismissedEntries.length > 0) {
+                addList('Dismissed (by TTL)', dismissedEntries, ([id, info]) =>
+                    `${id} (expires in ${Math.round((info.ttlHours * 3600000 - (Date.now() - info.dismissedAt)) / 3600000)} hrs)`);
+            }
+
+            details.appendChild(body);
+            ELEMENTS.debugSection.appendChild(details);
             ELEMENTS.debugSection.style.display = 'block';
         }
     };

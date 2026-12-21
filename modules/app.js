@@ -30,7 +30,6 @@ const App = (() => {
         });
 
         UI.setStatus(I18n.t('status.checkingHistory'));
-        loadScoreboard();
 
         // Load and display today's historical climate event
         await History.loadEvents();
@@ -164,7 +163,7 @@ const App = (() => {
         const hasLocation = Storage.getLocation() !== null;
         const historyCount = Storage.getHistoryCount ? Storage.getHistoryCount() : 0;
         const hasHistory = historyCount > 0;
-        const hasScoreboard = localStorage.getItem('scoreboard_v6') !== null;
+        const hasScoreboard = Object.keys(Storage.getVerifications ? Storage.getVerifications() : {}).length > 0;
         UI.setStorageInfo(hasLocation, hasHistory, hasScoreboard, historyCount);
     }
 
@@ -314,7 +313,16 @@ const App = (() => {
                 console.error(`Failed to load section ${selectedSection.id}:`, e);
                 const errorMsg = e.message || 'Unknown error';
                 const errorType = selectedSection.id || 'unknown section';
-                sectionEl.innerHTML = `<p style="color:red; text-align:center; font-size: 0.9rem;">⚠️ Error loading ${errorType}<br><span style="font-size: 0.8rem; color: #cc6666;">${errorMsg}</span></p>`;
+                sectionEl.textContent = '';
+                const p = document.createElement('p');
+                p.style.cssText = 'color:red; text-align:center; font-size: 0.9rem;';
+                p.appendChild(document.createTextNode('⚠️ Error loading ' + errorType));
+                p.appendChild(document.createElement('br'));
+                const detail = document.createElement('span');
+                detail.style.cssText = 'font-size: 0.8rem; color: #cc6666;';
+                detail.textContent = errorMsg;
+                p.appendChild(detail);
+                sectionEl.appendChild(p);
             }
         }
     }
@@ -325,8 +333,9 @@ const App = (() => {
     async function runApp(lat, lon, city, country) {
         // Parse scenario/debug overrides from URL
         const overrides = Scenario.parseOverrides(window.location.search);
+        const simulation = Scenario.isSimulation(overrides);
         
-        // Show scenario badge only if in test/scenario mode (not for debug-only)
+        // Show the simulation/invalid-override badge whenever needed.
         const badgeInfo = Scenario.getScenarioModeBadge(overrides);
         if (badgeInfo) {
             UI.showScenarioBadge(badgeInfo);
@@ -367,29 +376,36 @@ const App = (() => {
             // Don't show error to user - this is an enhancement feature
         }
 
-        // Fetch ECCC weather alerts if in Canada
-        if (config.isCanada) {
-            try {
-                await fetchAndDisplayECCCAlerts(lat, lon, city);
-            } catch (alertError) {
-                console.warn('Could not fetch ECCC alerts:', alertError);
-                // Don't show error to user - this is an enhancement feature
-            }
-        }
+        // Check official alerts without blocking the forecast. Every location
+        // gets a visible state: active, none, stale, unavailable or unsupported.
+        const primaryOfficial = links.find(link => link.isPrimary) || links[0] || null;
+        fetchAndDisplayECCCAlerts(lat, lon, city, config, primaryOfficial && primaryOfficial.href)
+            .catch(alertError => {
+                console.warn('Could not check official alerts:', alertError);
+                UI.renderAlerts(Alerts.unavailable('The alert check failed unexpectedly.', {
+                    officialUrl: primaryOfficial && primaryOfficial.href
+                }));
+            });
 
         // Fetch forecast data
         try {
             let forecastData = await API.fetchForecast(lat, lon, config.modelA, config.modelB, config.isCanada);
             
-            // Apply scenario overrides if present
-            const overrides = Scenario.parseOverrides(window.location.search);
-            if (overrides && (overrides.scenario || Object.keys(overrides).some(k => overrides[k] && k !== 'mode' && k !== 'debug'))) {
-                forecastData = Scenario.applyOverrides(forecastData, overrides);
+            // Apply validated simulation overrides only. They are labelled and
+            // never enter saved history or verification.
+            if (simulation) {
+                forecastData = Scenario.applyOverrides(forecastData, overrides, config);
             }
             
             const todayData = renderForecast(forecastData, config);
-            saveForecastForHistory(forecastData, config, lat, lon);
-            checkHistory(lat, lon, config);
+            if (!simulation) {
+                saveForecastForHistory(forecastData, config, lat, lon, city, country);
+                try {
+                    await Battles.verifyEligibleDays();
+                } catch (verifyError) {
+                    console.warn('Forecast verification could not run:', verifyError);
+                }
+            }
             
             // Generate and render actions
             try {
@@ -398,7 +414,7 @@ const App = (() => {
                 
                 // Show actions panel if there are actionable items
                 if (actions && actions.length > 0) {
-                    UI.renderActionsPanel(actions, { lat, lon });
+                    UI.renderActionsPanel(actions, { lat, lon }, overrides.mode || 'real');
                 }
                 
                 // Show debug info if debug=1
@@ -432,12 +448,21 @@ const App = (() => {
             const errorMsg = I18n.t('status.apiError', error.message);
             UI.setStatus(errorMsg);
             UI.announce(errorMsg);
-            UI.getElement('forecastList').innerHTML = '<tr><td colspan="3">Error loading weather. Check Console.</td></tr>';
+            const forecastList = UI.getElement('forecastList');
+            forecastList.textContent = '';
+            const errorRow = document.createElement('tr');
+            const errorCell = document.createElement('td');
+            errorCell.colSpan = 3;
+            errorCell.textContent = 'Weather data could not be loaded. Check your connection and try again, or use an official forecast link.';
+            errorRow.appendChild(errorCell);
+            forecastList.appendChild(errorRow);
         }
 
-        // Auto-display battle history if there are past forecasts
+        // Show verified comparisons, or a clear empty state on first visit.
         try {
-            await showBattleHistoryIfAvailable();
+            await UI.renderBattleHistory();
+            const summary = Battles.getSummary();
+            if (summary.latest) UI.renderRealityCheck(summary.latest);
         } catch (battleError) {
             console.warn('Could not display battle history:', battleError);
         }
@@ -498,6 +523,7 @@ const App = (() => {
             tempMaxA: Calculations.getSafeData(daily, config.modelA, 'temperature_2m_max', 0),
             tempMinA: Calculations.getSafeData(daily, config.modelA, 'temperature_2m_min', 0),
             probA: Calculations.getSafeData(daily, config.modelA, 'precipitation_probability_max', 0),
+            precipAmountA: Calculations.getSafeData(daily, config.modelA, 'precipitation_sum', 0),
             snowA: Calculations.getSafeData(daily, config.modelA, 'snowfall_sum', 0),
             windA: Calculations.getSafeData(daily, config.modelA, 'windspeed_10m_max', 0),
             gustA: Calculations.getSafeData(daily, config.modelA, 'windgusts_10m_max', 0),
@@ -505,6 +531,7 @@ const App = (() => {
             tempMaxB: Calculations.getSafeData(daily, config.modelB, 'temperature_2m_max', 0),
             tempMinB: Calculations.getSafeData(daily, config.modelB, 'temperature_2m_min', 0),
             probB: Calculations.getSafeData(daily, config.modelB, 'precipitation_probability_max', 0),
+            precipAmountB: Calculations.getSafeData(daily, config.modelB, 'precipitation_sum', 0),
             snowB: Calculations.getSafeData(daily, config.modelB, 'snowfall_sum', 0),
             windB: Calculations.getSafeData(daily, config.modelB, 'windspeed_10m_max', 0),
             gustB: Calculations.getSafeData(daily, config.modelB, 'windgusts_10m_max', 0),
@@ -514,7 +541,7 @@ const App = (() => {
         UI.renderToday(todayData);
 
         // 7-day forecast
-        UI.renderSevenDay(daily, config.modelA, config.modelB);
+        UI.renderSevenDay(daily, config.modelA, config.modelB, data.provenance || null);
 
         const loadedMsg = I18n.t('status.weatherLoaded');
         UI.setStatus(loadedMsg);
@@ -524,232 +551,25 @@ const App = (() => {
     }
 
     /**
-     * Show battle history section if there are past forecasts available
+     * Save the current 7-day forecast as a normalized v2 record. Simulation
+     * data never reaches this function and is excluded from live history.
      */
-    async function showBattleHistoryIfAvailable() {
-        const history = Storage.getHistoricalForecasts();
-        const pastForecastCount = history ? history.filter(h => h.savedDate < new Date().toISOString().split('T')[0]).length : 0;
-        
-        if (pastForecastCount > 0) {
-            console.log(`Found ${pastForecastCount} past forecasts. Rendering battle history...`);
-            await UI.renderBattleHistory();
-        }
-    }
-
-    /**
-     * Save current 7-day forecast for future verification
-     */
-    function saveForecastForHistory(data, config, lat, lon) {
-        const today = new Date().toISOString().split('T')[0];
-        const daily = data.daily;
-        const times = daily.time;
-
-        // Build 7-day forecast for Model A
-        const daysA = times.map((date, index) => ({
-            date,
-            tempMax: Calculations.getSafeData(daily, config.modelA, 'temperature_2m_max', index),
-            tempMin: Calculations.getSafeData(daily, config.modelA, 'temperature_2m_min', index),
-            precip: Calculations.getSafeData(daily, config.modelA, 'precipitation_probability_max', index)
-        }));
-
-        // Build 7-day forecast for Model B
-        const daysB = times.map((date, index) => ({
-            date,
-            tempMax: Calculations.getSafeData(daily, config.modelB, 'temperature_2m_max', index),
-            tempMin: Calculations.getSafeData(daily, config.modelB, 'temperature_2m_min', index),
-            precip: Calculations.getSafeData(daily, config.modelB, 'precipitation_probability_max', index)
-        }));
-
-        const forecasts = {
-            modelA: { name: config.nameA, days: daysA },
-            modelB: { name: config.nameB, days: daysB }
-        };
-
-        Storage.saveForecastRecord(today, lat, lon, forecasts);
-        updateStorageDisplay();
-    }
-
-    /**
-     * Check stored forecasts vs actual weather for all past dates
-     */
-    // Simple in-file cache for `fetchHistoricalDay` calls to avoid duplicate requests
-    const _historicalDayCache = { data: {}, TTL: 60 * 60 * 1000 }; // 1 hour TTL
-
-    async function fetchHistoricalDayCached(lat, lon, date) {
-        const key = `${lat},${lon},${date}`;
-        const cached = _historicalDayCache.data[key];
-        if (cached && (Date.now() - cached.ts) < _historicalDayCache.TTL) {
-            console.log(`[CACHE HIT] fetchHistoricalDay ${key}`);
-            return cached.val;
-        }
-
-        const val = await API.fetchHistoricalDay(lat, lon, date);
-        _historicalDayCache.data[key] = { val, ts: Date.now() };
-        console.log(`[CACHE SET] fetchHistoricalDay ${key}`);
-        return val;
-    }
-
-    async function checkHistory(lat, lon, config) {
-        const pendingRecord = Storage.getPendingForecast();
-        if (!pendingRecord) return;
-
-        const today = new Date().toISOString().split('T')[0];
-        const savedDate = pendingRecord.savedDate;
-
-        // Don't check if we saved today (no actual data yet)
-        if (savedDate === today) return;
-
-        UI.setStatus('Verifying History...');
-
+    function saveForecastForHistory(data, config, lat, lon, city, country) {
         try {
-            const forecasts = pendingRecord.forecasts;
-            if (!forecasts || !forecasts.modelA || !forecasts.modelB) {
-                // Old format - fall back to legacy check
-                await checkHistoryLegacy(pendingRecord, lat, lon);
-                return;
-            }
-
-            // Find dates that have passed and can be verified
-            const datesToCheck = forecasts.modelA.days.filter(day => day.date < today);
-            if (datesToCheck.length === 0) return;
-
-            // For now, check the first date that passed (yesterday)
-            const yesterdayForecast = datesToCheck[datesToCheck.length - 1];
-            const dateToCheck = yesterdayForecast.date;
-
-            // Fetch actual weather for that date (cached wrapper)
-            const historyData = await fetchHistoricalDayCached(lat, lon, dateToCheck);
-
-            if (!historyData.daily) {
-                throw new Error('No historical data');
-            }
-
-            const actualRainfall = historyData.daily.rain_sum ? historyData.daily.rain_sum[0] : 0;
-            const actualTempMax = historyData.daily.temperature_2m_max ? historyData.daily.temperature_2m_max[0] : null;
-            const actualTempMin = historyData.daily.temperature_2m_min ? historyData.daily.temperature_2m_min[0] : null;
-            const actuallyRained = actualRainfall > 0.5;
-
-            // Find this date in both model forecasts
-            const forecastA = forecasts.modelA.days.find(d => d.date === dateToCheck);
-            const forecastB = forecasts.modelB.days.find(d => d.date === dateToCheck);
-
-            if (!forecastA || !forecastB) return;
-
-            // Calculate accuracy for precipitation
-            const errorA = Calculations.calculateAccuracy(actuallyRained, forecastA.precip || 0);
-            const errorB = Calculations.calculateAccuracy(actuallyRained, forecastB.precip || 0);
-
-            // Calculate temperature errors if we have actual temps
-            let tempErrorA = 0;
-            let tempErrorB = 0;
-            if (actualTempMax !== null) {
-                tempErrorA += Math.abs((forecastA.tempMax || 0) - actualTempMax);
-                tempErrorB += Math.abs((forecastB.tempMax || 0) - actualTempMax);
-            }
-            if (actualTempMin !== null) {
-                tempErrorA += Math.abs((forecastA.tempMin || 0) - actualTempMin);
-                tempErrorB += Math.abs((forecastB.tempMin || 0) - actualTempMin);
-            }
-
-            // Combined score: precipitation accuracy (weighted 60%) + temp accuracy (weighted 40%)
-            const scoreA = errorA * 0.6 + (tempErrorA / 10) * 0.4; // Normalize temp error to 0-1 scale
-            const scoreB = errorB * 0.6 + (tempErrorB / 10) * 0.4;
-
-            // Show result with temperature details
-            UI.renderRealityCheck(
-                dateToCheck,
-                actuallyRained,
-                actualRainfall,
-                forecastA.precip,
-                forecastB.precip,
-                forecasts.modelA.name,
-                forecasts.modelB.name,
-                {
-                    actualTempMax,
-                    actualTempMin,
-                    forecastATempMax: forecastA.tempMax,
-                    forecastATempMin: forecastA.tempMin,
-                    forecastBTempMax: forecastB.tempMax,
-                    forecastBTempMin: forecastB.tempMin
-                }
-            );
-
-            // Determine winner based on combined score
-            const winner = scoreA < scoreB ? 'A' : scoreA > scoreB ? 'B' : 'tie';
-            if (winner === 'A') {
-                UI.showWinner(forecasts.modelA.name);
-                updateScore('A', dateToCheck);
-            } else if (winner === 'B') {
-                UI.showWinner(forecasts.modelB.name);
-                updateScore('B', dateToCheck);
-            } else {
-                UI.showDraw();
-            }
+            const record = Verification.buildForecastRecord({
+                data,
+                config,
+                lat,
+                lon,
+                city,
+                country,
+                now: new Date()
+            });
+            Storage.saveForecastRecord(record);
+            updateStorageDisplay();
         } catch (error) {
-            console.error('History check failed:', error);
-            UI.setStatus(`History check failed: ${error.message}`);
+            console.warn('Could not save forecast for verification:', error.message);
         }
-    }
-
-    /**
-     * Legacy check for old format records (rain only)
-     */
-    async function checkHistoryLegacy(pendingRecord, lat, lon) {
-        const historyData = await fetchHistoricalDayCached(lat, lon, pendingRecord.date);
-
-        if (!historyData.daily || !historyData.daily.rain_sum) {
-            throw new Error('No historical data');
-        }
-
-        const rainfall = historyData.daily.rain_sum[0];
-        const actuallyRained = rainfall > 0.5;
-
-        const probA = pendingRecord.modelA.prob || 0;
-        const probB = pendingRecord.modelB.prob || 0;
-        const errorA = Calculations.calculateAccuracy(actuallyRained, probA);
-        const errorB = Calculations.calculateAccuracy(actuallyRained, probB);
-
-        UI.renderRealityCheck(
-            pendingRecord.date,
-            actuallyRained,
-            rainfall,
-            probA,
-            probB,
-            pendingRecord.modelA.name,
-            pendingRecord.modelB.name
-        );
-
-        const winner = Calculations.determineWinner(errorA, errorB);
-        if (winner === 'A') {
-            UI.showWinner(pendingRecord.modelA.name);
-            updateScore('A', pendingRecord.date);
-        } else if (winner === 'B') {
-            UI.showWinner(pendingRecord.modelB.name);
-            updateScore('B', pendingRecord.date);
-        } else {
-            UI.showDraw();
-        }
-    }
-
-    /**
-     * Update scoreboard and record win
-     */
-    function updateScore(winner, date) {
-        const lastScoredDate = Storage.getLastScoredDate();
-        if (lastScoredDate === date) return; // Already scored this date
-
-        Storage.incrementScore(winner);
-        Storage.setLastScoredDate(date);
-        loadScoreboard();
-    }
-
-    /**
-     * Load and display scoreboard
-     */
-    function loadScoreboard() {
-        const scores = Storage.getScoreboard();
-        UI.updateScoreboard(scores.a, scores.b, scores.start);
-        updateStorageDisplay();
     }
 
     /**
@@ -794,7 +614,11 @@ const App = (() => {
             // Show placeholder in stripes area
             const stripesEl = document.getElementById('stripes');
             if (stripesEl) {
-                stripesEl.innerHTML = '<div style="text-align: center; color: var(--subtext); padding: 10px; font-size: 0.85rem;">Historical climate data unavailable (may be rate-limited)</div>';
+                stripesEl.textContent = '';
+                const message = document.createElement('div');
+                message.style.cssText = 'text-align:center; color:var(--subtext); padding:10px; font-size:0.85rem;';
+                message.textContent = 'Historical climate data unavailable (it may be rate-limited).';
+                stripesEl.appendChild(message);
             }
         }
     }
@@ -1009,134 +833,29 @@ const App = (() => {
     }
 
     /**
-     * Fetch and display ECCC weather alerts for a Canadian location
+     * Check official weather alerts for a location.
+     * Canada has a coordinate-specific Environment Canada Atom feed. Other
+     * locations get an explicit "no authoritative integration" state with the
+     * official link already selected by Geo.getOfficialLinks.
      */
-    async function fetchAndDisplayECCCAlerts(lat, lon, city) {
-        try {
-            // Environment Canada publishes alerts via RSS feeds per province
-            // Format: https://weather.gc.ca/rss/alertsCap_xx.xml where xx is province code
-            
-            // Try to detect province code from city or use a generic feed
-            let provCode = null;
-            
-            // Common Canadian cities and their provinces for quick lookup
-            const cityToProvince = {
-                'Ottawa': 'ON', 'Toronto': 'ON', 'Montreal': 'QC', 'Vancouver': 'BC',
-                'Calgary': 'AB', 'Edmonton': 'AB', 'Winnipeg': 'MB', 'Halifax': 'NS',
-                'Quebec City': 'QC', 'Kingston': 'ON', 'Victoria': 'BC', 'Saskatoon': 'SK'
-            };
-            
-            // Try to match city name
-            for (const [cityName, code] of Object.entries(cityToProvince)) {
-                if (city && city.toLowerCase().includes(cityName.toLowerCase())) {
-                    provCode = code;
-                    break;
-                }
-            }
-            
-            // If no province found, try to infer from latitude/longitude
-            if (!provCode) {
-                // Rough bounds for provinces (lat/lon boxes)
-                const provBounds = {
-                    'BC': { minLat: 49, maxLat: 60, minLon: -139, maxLon: -114 },
-                    'AB': { minLat: 49, maxLat: 60, minLon: -120, maxLon: -110 },
-                    'SK': { minLat: 49, maxLat: 60, minLon: -110, maxLon: -102 },
-                    'MB': { minLat: 49, maxLat: 60, minLon: -102, maxLon: -95 },
-                    'ON': { minLat: 42, maxLat: 52, minLon: -95, maxLon: -74 },
-                    'QC': { minLat: 45, maxLat: 52, minLon: -79, maxLon: -57 },
-                    'NB': { minLat: 45, maxLat: 48, minLon: -69, maxLon: -64 },
-                    'NS': { minLat: 43, maxLat: 47, minLon: -66, maxLon: -60 },
-                    'PE': { minLat: 45, maxLat: 47, minLon: -64, maxLon: -62 },
-                    'NL': { minLat: 47, maxLat: 53, minLon: -59, maxLon: -52 }
-                };
-                
-                for (const [code, bounds] of Object.entries(provBounds)) {
-                    if (lat >= bounds.minLat && lat <= bounds.maxLat && 
-                        lon >= bounds.minLon && lon <= bounds.maxLon) {
-                        provCode = code;
-                        break;
-                    }
-                }
-            }
-            
-            if (!provCode) {
-                console.warn('Could not determine province code for alerts');
-                return;
-            }
-            
-            // Fetch ECCC alerts RSS feed
-            const feedUrl = `https://weather.gc.ca/rss/alertsCap_${provCode}.xml`;
-            const response = await fetch(feedUrl, { signal: AbortSignal.timeout(5000) });
-            
-            if (!response.ok) {
-                console.warn(`ECCC alerts feed returned ${response.status}`);
-                return;
-            }
-            
-            const xml = await response.text();
-            const parser = new DOMParser();
-            const doc = parser.parseFromString(xml, 'text/xml');
-            
-            // Check for parse errors
-            if (doc.querySelector('parsererror')) {
-                console.warn('Failed to parse ECCC alerts feed');
-                return;
-            }
-            
-            // Extract alert entries from the RSS/Atom feed
-            const entries = doc.querySelectorAll('entry');
-            
-            if (entries.length === 0) {
-                // No alerts - hide the alerts section
-                const alertsDiv = document.getElementById('weather-alerts');
-                if (alertsDiv) alertsDiv.style.display = 'none';
-                return;
-            }
-            
-            // Parse and display alerts
-            const alerts = [];
-            entries.forEach(entry => {
-                const title = entry.querySelector('title')?.textContent || '';
-                const summary = entry.querySelector('summary')?.textContent || '';
-                const updated = entry.querySelector('updated')?.textContent || '';
-                
-                // Extract alert type from title (Warning, Watch, Advisory, etc.)
-                const alertType = title.split(' ').slice(0, 3).join(' ') || title;
-                
-                alerts.push({
-                    type: alertType,
-                    summary: summary,
-                    updated: new Date(updated).toLocaleString()
-                });
+    async function fetchAndDisplayECCCAlerts(lat, lon, city, config, officialUrl) {
+        if (!config || !config.isCanada) {
+            UI.renderAlerts({
+                state: 'unsupported',
+                sourceName: 'Risky Weather',
+                officialUrl: officialUrl || null
             });
-            
-            // Display alerts in the UI
-            if (alerts.length > 0) {
-                const alertsDiv = document.getElementById('weather-alerts');
-                const contentDiv = document.getElementById('alerts-content');
-                
-                if (alertsDiv && contentDiv) {
-                    let html = '';
-                    alerts.forEach((alert, idx) => {
-                        html += `<div style="margin-bottom: 8px;">
-                            <strong>${alert.type}</strong><br>
-                            ${alert.summary.substring(0, 200)}${alert.summary.length > 200 ? '...' : ''}<br>
-                            <span style="font-size: 0.8rem; opacity: 0.8;">Updated: ${alert.updated}</span>
-                        </div>`;
-                        if (idx < alerts.length - 1) {
-                            html += '<hr style="border: none; border-top: 1px solid #ffc107; margin: 8px 0;">';
-                        }
-                    });
-                    
-                    contentDiv.innerHTML = html;
-                    alertsDiv.style.display = 'block';
-                }
-            }
-            
-        } catch (error) {
-            console.warn('ECCC alerts fetch error:', error);
-            // Silently fail - alerts are optional
+            return;
         }
+
+        UI.renderAlerts({ state: 'loading', sourceName: 'Environment Canada' });
+        const result = await Alerts.load({
+            lat,
+            lon,
+            lang: I18n.getCurrentLanguage()
+        });
+        if (result && !result.officialUrl) result.officialUrl = result.sourceUrl || null;
+        UI.renderAlerts(result);
     }
 
     return {

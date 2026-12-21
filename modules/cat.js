@@ -70,6 +70,15 @@ const CAT = (() => {
         return 'https://climateactiontracker.org/countries/';
     }
 
+    function escapeHtml(value) {
+        return String(value === null || value === undefined ? '' : value)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
     // CORS Proxies
     const PROXIES = [
         "https://api.allorigins.win/raw?url=",
@@ -190,7 +199,7 @@ const CAT = (() => {
 
         let message = `See how countries are meeting their climate targets.`;
         if (isSpecificCountry) {
-            message = `How is <strong>${displayCountry}</strong> doing on climate targets?`;
+            message = `How is <strong>${escapeHtml(displayCountry)}</strong> doing on climate targets?`;
         }
 
         container.innerHTML = `

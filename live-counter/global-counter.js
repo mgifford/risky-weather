@@ -1,100 +1,62 @@
 // global-counter.js
+//
+// Legacy widget, retired as a separate data source.
+//
+// It used to pick one of two counters at random for the day and extrapolate
+// each from its own snapshot timestamp, using a second set of numbers that
+// could drift from modules/climate_data.js. It now renders static, accessible
+// summaries from the single source of truth (ClimateData). There is no ticker
+// and no interval here, and the container is left empty (with an explanation)
+// if the shared data module has not loaded.
 
-// Use DOMContentLoaded to ensure the script executes only after the HTML structure is fully parsed.
-document.addEventListener('DOMContentLoaded', function() {
-    
-    // Check if the configuration data (from data.js) is available
-    if (typeof CONFIG_DATA === 'undefined') {
-        console.error("CONFIG_DATA not found. Ensure 'data.js' is loaded before 'global-counter.js'.");
+document.addEventListener('DOMContentLoaded', function () {
+    'use strict';
+
+    const container = document.getElementById('risky-weather-global-counter');
+    if (!container) {
+        console.warn('Global counter widget container (#risky-weather-global-counter) not found.');
         return;
     }
 
-    const { 
-        DAILY_SEED, 
-        REMAINING_SECONDS, 
-        BUDGET_RATE_PER_SEC,
-        CURRENT_TEMP,
-        TEMP_RATE_PER_SEC 
-    } = CONFIG_DATA;
-    
-    const WIDGET_CONTAINER = document.getElementById('risky-weather-global-counter');
+    container.textContent = '';
 
-    if (!WIDGET_CONTAINER) {
-        console.warn("Global Counter widget container (#risky-weather-global-counter) not found.");
-        return; 
+    if (typeof ClimateData === 'undefined' || !ClimateData.DATA_RECORD) {
+        const message = document.createElement('p');
+        message.textContent = 'Climate estimates are unavailable because modules/climate_data.js did not load. No numbers are shown.';
+        container.appendChild(message);
+        return;
     }
 
-    const START_TIMESTAMP = Date.now();
-    const SECONDS_IN_A_DAY = 86400;
+    const record = ClimateData.DATA_RECORD;
 
-    // --- Counter Definitions ---
-    const counters = [
-        {
-            id: 'time-counter',
-            label: 'Carbon Budget: Time to 1.5°C',
-            unit: 'YRS:DAYS:HRS:MIN:SEC',
-            calculate: (elapsed) => {
-                const totalSeconds = Math.max(0, REMAINING_SECONDS - elapsed);
-                // Convert seconds into YRS, DAYS, HR, MIN, SEC
-                let remaining = totalSeconds;
-                const years = Math.floor(remaining / (365.25 * SECONDS_IN_A_DAY));
-                remaining %= (365.25 * SECONDS_IN_A_DAY);
-                const days = Math.floor(remaining / SECONDS_IN_A_DAY);
-                remaining %= SECONDS_IN_A_DAY;
-                const hours = Math.floor(remaining / 3600);
-                remaining %= 3600;
-                const minutes = Math.floor(remaining / 60);
-                const seconds = Math.floor(remaining % 60);
+    const heading = document.createElement('h2');
+    heading.textContent = 'Illustrative legacy climate estimates — retired live counter';
+    heading.style.marginTop = '0';
+    container.appendChild(heading);
 
-                return `${String(years).padStart(2, '0')}:${String(days).padStart(3, '0')}:${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-            },
-            link: 'https://climateclock.world/'
-        },
-        {
-            id: 'temp-counter',
-            label: 'Global Warming Since 1880',
-            unit: '°C',
-            calculate: (elapsed) => {
-                // Calculation: Base Temp + (Rate * Elapsed Seconds)
-                const currentTemp = CURRENT_TEMP + (TEMP_RATE_PER_SEC * elapsed);
-                return currentTemp.toFixed(5);
-            },
-            link: 'https://news.sky.com/story/the-daily-climate-show-track-global-warming-with-our-live-counters-12262823'
-        }
-    ];
+    const intro = document.createElement('p');
+    intro.textContent = 'This old widget used to show one randomly chosen live counter with its own numbers. ' +
+        'It now shows static summaries computed from the single shared data record. These are not current observations.';
+    container.appendChild(intro);
 
-    // --- Daily Randomization Logic ---
-    // Simple PRNG (Pseudo-Random Number Generator) based on the seed
-    function seededRandom(seed) {
-        let x = Math.sin(seed) * 10000;
-        return x - Math.floor(x);
-    }
-    
-    const seed = parseInt(DAILY_SEED); // e.g., 20251214
-    const randomIndex = Math.floor(seededRandom(seed) * counters.length);
-    const selectedCounter = counters[randomIndex];
-    
-    // --- Initial Setup and Update Loop ---
+    const carbonHeading = document.createElement('h3');
+    carbonHeading.textContent = record.carbonBudget.label;
+    container.appendChild(carbonHeading);
 
-    // 1. Set static elements (label and reference link)
-    document.getElementById('counter-label').textContent = selectedCounter.label;
-    document.getElementById('counter-unit').textContent = selectedCounter.unit;
-    
-    const refLink = document.getElementById('counter-reference');
-    if (refLink) {
-        refLink.href = selectedCounter.link;
-    }
+    const carbonSummary = document.createElement('p');
+    carbonSummary.textContent = ClimateData.getCarbonBudgetSummary(new Date());
+    container.appendChild(carbonSummary);
 
-    // 2. The main update function
-    function updateCounter() {
-        const elapsedSeconds = (Date.now() - START_TIMESTAMP) / 1000;
-        const value = selectedCounter.calculate(elapsedSeconds);
-        document.getElementById('counter-value').textContent = value;
-    }
+    const warmingHeading = document.createElement('h3');
+    warmingHeading.textContent = record.warming.label;
+    container.appendChild(warmingHeading);
 
-    // Set the clock to update rapidly for the "live" effect (every 100ms)
-    setInterval(updateCounter, 100); 
+    const warmingSummary = document.createElement('p');
+    warmingSummary.textContent = ClimateData.getWarmingSummary(new Date());
+    container.appendChild(warmingSummary);
 
-    // Initial call to populate the counter immediately
-    updateCounter();
+    const provenance = document.createElement('p');
+    provenance.textContent = 'Shared record ' + record.recordId + ' version ' + record.recordVersion +
+        ', reviewed at baseline commit ' + record.reviewedBaselineCommit + '. ' + record.notice;
+    container.appendChild(provenance);
 });

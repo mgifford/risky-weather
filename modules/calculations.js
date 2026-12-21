@@ -12,7 +12,7 @@ const Calculations = (() => {
 
         // Format precipitation probability
         formatRain(value) {
-            return value !== null ? value + '% Chance of precipitation' : 'N/A';
+            return value !== null ? `Max ${value}% hourly precipitation probability` : 'N/A';
         },
 
         // Determine rain pill CSS class
@@ -47,19 +47,6 @@ const Calculations = (() => {
             if (delta < 0.5) return '#fee0d2';
             if (delta < 1.5) return '#ef3b2c';
             return '#67000d';
-        },
-
-        // Calculate accuracy score (lower error = better)
-        calculateAccuracy(actuallyRained, forecastedProbability) {
-            const target = actuallyRained ? 100 : 0;
-            return Math.abs(target - forecastedProbability);
-        },
-
-        // Determine winner between two probability forecasts
-        determineWinner(errorA, errorB) {
-            if (errorA < errorB) return 'A';
-            if (errorB < errorA) return 'B';
-            return null; // Draw
         },
 
         // Parse day name for forecast table
@@ -136,17 +123,20 @@ const Calculations = (() => {
             return Math.abs(valueA - valueB);
         },
 
-        // Classify uncertainty level based on model disagreement
+        // Classify model spread. These are descriptive thresholds, not a
+        // confidence score and not a probability.
         getUncertaintyLevel(tempDiff, rainDiff) {
-            // High uncertainty: >5°C difference OR >30% rain probability difference
+            if (tempDiff === null && rainDiff === null) return 'unknown';
+            // Large spread: >5°C difference OR >30 percentage-point difference
             if (tempDiff !== null && tempDiff > 5) return 'high';
             if (rainDiff !== null && rainDiff > 30) return 'high';
-            
-            // Medium uncertainty: 2-5°C difference OR 15-30% rain difference
+
+            // Moderate spread: 2–5°C OR 15–30 percentage points
             if (tempDiff !== null && tempDiff > 2) return 'medium';
             if (rainDiff !== null && rainDiff > 15) return 'medium';
-            
-            // Low uncertainty: models agree closely
+
+            // Little spread on the measures available. This is agreement
+            // between two model outputs, not a statement about accuracy.
             return 'low';
         },
 
@@ -157,36 +147,54 @@ const Calculations = (() => {
             return ''; // No icon for low uncertainty (consensus)
         },
 
-        // Generate tooltip explaining what a probability means
-        getProbabilityTooltip(probability) {
-            if (probability === null) return 'No data available';
-            if (probability >= 80) return `${probability}% Chance of precipitation means rain is very likely. Out of 10 similar forecasts, rain occurs 8+ times. Plan for rain.`;
-            if (probability >= 60) return `${probability}% Chance of precipitation means rain is more likely than not. Out of 10 similar forecasts, rain occurs 6-7 times. Have backup plans.`;
-            if (probability >= 40) return `${probability}% Chance of precipitation means rain is possible but uncertain. Out of 10 similar forecasts, rain occurs 4-5 times. Watch for updates.`;
-            if (probability >= 20) return `${probability}% Chance of precipitation means rain is unlikely but not impossible. Out of 10 similar forecasts, rain occurs 2-3 times. Probably stay dry.`;
-            return `${probability}% Chance of precipitation means rain is very unlikely. Out of 10 similar forecasts, rain occurs 0-1 times. Expect dry conditions.`;
+        // Text label so meaning never depends on colour or emoji alone.
+        getUncertaintyLabel(level) {
+            if (level === 'high') return 'large model spread';
+            if (level === 'medium') return 'moderate model spread';
+            if (level === 'low') return 'small model spread';
+            return 'not comparable';
         },
 
-        // Generate explanation for model disagreement
-        getDisagreementTooltip(tempDiff, rainDiff) {
+        // Generate an explanation of the provider's maximum-hourly probability.
+        // Open-Meteo: hourly precipitation_probability = probability of more
+        // than 0.1 mm of precipitation in the preceding hour, derived from an
+        // ensemble. The daily value is the maximum of those hourly values.
+        getProbabilityTooltip(probability) {
+            if (probability === null || probability === undefined || !Number.isFinite(Number(probability))) {
+                return 'Maximum hourly precipitation probability unavailable.';
+            }
+            const p = Number(probability);
+            return `${p}% is the maximum hourly precipitation probability for this local day. Open-Meteo defines an hourly probability as the chance that more than 0.1 mm of precipitation falls in the preceding hour, estimated from an ensemble of simulations. The daily value is the highest hourly value, not the probability that precipitation occurs at some point during the day. If forecasts of that same hourly event were well calibrated, about ${p} in 100 comparable forecasts would be expected to be followed by that event. It is not a guarantee.`;
+        },
+
+        // Generate an explanation of model spread. Percentage POINTS (not
+        // percent) are used for the difference between two probabilities.
+        getDisagreementTooltip(tempDiff, rainDiff, context = {}) {
+            const modelA = context.modelAName || 'Model A';
+            const modelB = context.modelBName || 'Model B';
+            const horizon = context.horizon ? ` for ${context.horizon}` : '';
             const parts = [];
-            
-            if (tempDiff !== null && tempDiff > 5) {
-                parts.push(`Temperature disagreement: ${tempDiff.toFixed(1)}°C. This is HIGH uncertainty—plan for a wide range.`);
-            } else if (tempDiff !== null && tempDiff > 2) {
-                parts.push(`Temperature disagreement: ${tempDiff.toFixed(1)}°C. Moderate uncertainty—models differ on conditions.`);
+
+            if (tempDiff === null) {
+                parts.push(`Maximum temperature comparison${horizon} is unavailable because at least one model value is missing.`);
+            } else if (tempDiff > 5) {
+                parts.push(`The maximum temperature outputs of ${modelA} and ${modelB} differ by ${tempDiff.toFixed(1)}°C${horizon}. That is a large spread between two model outputs, not a probability or a confidence rating.`);
+            } else if (tempDiff > 2) {
+                parts.push(`The maximum temperature outputs of ${modelA} and ${modelB} differ by ${tempDiff.toFixed(1)}°C${horizon}. That is a moderate spread between two model outputs, not a confidence rating.`);
             }
-            
-            if (rainDiff !== null && rainDiff > 30) {
-                parts.push(`Rain disagreement: ${rainDiff}%. HIGH uncertainty—one model sees rain, another doesn't.`);
-            } else if (rainDiff !== null && rainDiff > 15) {
-                parts.push(`Rain disagreement: ${rainDiff}%. Moderate uncertainty about precipitation.`);
+
+            if (rainDiff === null) {
+                parts.push(`The maximum hourly precipitation probability comparison${horizon} is unavailable because at least one model value is missing.`);
+            } else if (rainDiff > 30) {
+                parts.push(`The maximum hourly precipitation probability outputs of ${modelA} and ${modelB} differ by ${rainDiff} percentage points${horizon}. That is a large spread in those probabilities, not a guarantee that one model is right.`);
+            } else if (rainDiff > 15) {
+                parts.push(`The maximum hourly precipitation probability outputs of ${modelA} and ${modelB} differ by ${rainDiff} percentage points${horizon}. That is a moderate spread in those probabilities.`);
             }
-            
+
             if (parts.length === 0) {
-                return 'Models agree closely—high confidence forecast.';
+                return `${modelA} and ${modelB} are close on these measures${horizon}. Agreement between model outputs does not confirm accuracy: models can share inputs, assumptions and errors.`;
             }
-            
+
             return parts.join(' ');
         },
 
@@ -259,21 +267,24 @@ const Calculations = (() => {
         },
 
         // Get extreme weather warning badge
+        // These are Risky Weather's own illustrative thresholds, not official
+        // meteorological alert classifications. Official warnings are linked
+        // separately in the interface.
         getExtremeWeatherBadge(tempMax, tempMin, windSpeed, gusts, snow) {
             const warnings = [];
             
             const tempWarning = this.isExtremeTemp(tempMax, tempMin);
-            if (tempWarning === 'extreme-heat') warnings.push('🔥 EXTREME HEAT');
-            else if (tempWarning === 'high-heat') warnings.push('🌡️ Very Hot');
-            else if (tempWarning === 'extreme-cold') warnings.push('🥶 EXTREME COLD');
-            else if (tempWarning === 'high-cold') warnings.push('❄️ Very Cold');
+            if (tempWarning === 'extreme-heat') warnings.push('Illustrative heat flag: max ≥40°C');
+            else if (tempWarning === 'high-heat') warnings.push('Illustrative heat flag: max ≥35°C');
+            else if (tempWarning === 'extreme-cold') warnings.push('Illustrative cold flag: min ≤−30°C');
+            else if (tempWarning === 'high-cold') warnings.push('Illustrative cold flag: min ≤−20°C');
             
             const windWarning = this.isExtremeWind(windSpeed, gusts);
-            if (windWarning === 'dangerous') warnings.push('💨 DANGEROUS WINDS');
-            else if (windWarning === 'high') warnings.push('💨 High Winds');
+            if (windWarning === 'dangerous') warnings.push('Illustrative wind flag: gusts ≥75 km/h');
+            else if (windWarning === 'high') warnings.push('Illustrative wind flag: gusts ≥50 km/h');
             
-            if (snow !== null && snow >= 25) warnings.push('❄️ HEAVY SNOW');
-            else if (snow !== null && snow >= 10) warnings.push('🌨️ Significant Snow');
+            if (snow !== null && snow >= 25) warnings.push('Illustrative snow flag: ≥25 cm');
+            else if (snow !== null && snow >= 10) warnings.push('Illustrative snow flag: ≥10 cm');
             
             return warnings.length > 0 ? warnings.join(' • ') : null;
         }
