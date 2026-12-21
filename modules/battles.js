@@ -136,64 +136,203 @@ const Battles = (() => {
         return valid.reduce((sum, value) => sum + value, 0) / valid.length;
     }
 
+    function canonicalPair(a, b) {
+        if (!a || !b) return null;
+        return String(a) <= String(b) ? [a, b] : [b, a];
+    }
+
+    function metricSource(result, slot, key) {
+        const metric = result.metrics && result.metrics[key];
+        if (!metric) return null;
+        const explicit = slot === 'A' ? metric.actualSourceA : metric.actualSourceB;
+        if (explicit !== undefined) return explicit || null;
+        const provenance = result.models && result.models[slot] && result.models[slot].provenance;
+        const entry = provenance && provenance[key];
+        return entry && typeof entry === 'object' ? entry.actualSourceModelId || null : null;
+    }
+
     /**
-     * Summarise stored verification results.
-     * Only days where BOTH models have a valid error are compared, broken
-     * down by lead time. Missing values are counted as excluded, never as a
-     * loss or as zero error.
+     * Decide whether one stored metric comparison is valid. New results carry
+     * per-metric provenance; older schema-1 results may only carry the
+     * models[*].provenance map, so derive the same check from that map.
+     */
+    function classifyComparison(result, key) {
+        const metric = result.metrics && result.metrics[key];
+        if (!metric) return { status: 'excluded', reason: 'missing-metric' };
+        if (metric.comparable === false) return { status: 'excluded', reason: metric.exclusion || 'excluded' };
+        if (!Verification.isFiniteNumber(metric.actual)) return { status: 'excluded', reason: 'missing-observation' };
+        if (!metric.errors || !Verification.isFiniteNumber(metric.errors.A) || !Verification.isFiniteNumber(metric.errors.B)) {
+            return { status: 'excluded', reason: 'missing-prediction' };
+        }
+        const sourceA = metricSource(result, 'A', key);
+        const sourceB = metricSource(result, 'B', key);
+        if (!sourceA || !sourceB) return { status: 'excluded', reason: 'unknown-source' };
+        if (sourceA === sourceB) return { status: 'excluded', reason: 'shared-source' };
+        if (metric.comparable === true) return { status: 'comparable', sourceA, sourceB };
+        return { status: 'comparable', sourceA, sourceB };
+    }
+
+    function emptyMetricSummary(label, unit) {
+        return {
+            label: label || '', unit: unit || null,
+            sampleCount: 0, distinctValidDays: 0, dateStart: null, dateEnd: null,
+            left: null, right: null,
+            excluded: 0, excludedByReason: {}, byLead: []
+        };
+    }
+
+    function finalizeMetric(summary, samples) {
+        summary.sampleCount = samples.length;
+        summary.distinctValidDays = new Set(samples.map(sample => sample.date)).size;
+        const dates = samples.map(sample => sample.date).filter(Boolean).sort();
+        summary.dateStart = dates[0] || null;
+        summary.dateEnd = dates[dates.length - 1] || null;
+        summary.excluded = Object.values(summary.excludedByReason).reduce((sum, count) => sum + count, 0);
+        if (!samples.length) return summary;
+        summary.left = meanOf(samples.map(sample => sample.leftError));
+        summary.right = meanOf(samples.map(sample => sample.rightError));
+        const buckets = new Map();
+        for (const sample of samples) {
+            const key = sample.leadDays === 'unknown' ? 'unknown' : String(sample.leadDays);
+            if (!buckets.has(key)) buckets.set(key, {
+                key, leadDays: sample.leadDays, samples: []
+            });
+            buckets.get(key).samples.push(sample);
+        }
+        summary.byLead = Array.from(buckets.values())
+            .map(bucket => ({
+                leadDays: bucket.leadDays,
+                sampleCount: bucket.samples.length,
+                distinctValidDays: new Set(bucket.samples.map(sample => sample.date)).size,
+                left: meanOf(bucket.samples.map(sample => sample.leftError)),
+                right: meanOf(bucket.samples.map(sample => sample.rightError))
+            }))
+            .sort((a, b) => {
+                if (a.leadDays === 'unknown') return 1;
+                if (b.leadDays === 'unknown') return -1;
+                return a.leadDays - b.leadDays;
+            });
+        return summary;
+    }
+
+    function earlierSample(candidate, existing) {
+        const candidateAt = String(candidate.collectedAt || candidate.savedDate || '');
+        const existingAt = String(existing.collectedAt || existing.savedDate || '');
+        if (candidateAt !== existingAt) return candidateAt < existingAt;
+        return String(candidate.resultId || '') < String(existing.resultId || '');
+    }
+
+    /**
+     * Build location/requested-model-pair summary groups from stored
+     * verification results. Only actual-source pairs equal to the requested
+     * pair contribute to a group's means; fallback source pairs and shared
+     * sources are counted as exclusions instead of being compared as if they
+     * were the requested model. Reverse A/B order is canonical and aligned.
+     */
+    function buildGroups(results, records) {
+        const recordById = new Map((records || []).filter(record => record && record.id).map(record => [record.id, record]));
+        const names = new Map();
+        for (const result of results) {
+            for (const slot of ['A', 'B']) {
+                const model = result.models && result.models[slot];
+                if (model && model.id && model.name) names.set(model.id, model.name);
+            }
+        }
+        if (typeof ModelRegistry !== 'undefined') {
+            for (const [id, name] of names) if (!name) names.set(id, ModelRegistry.nameFor(id));
+        }
+        const groupMap = new Map();
+        const sampleMap = new Map();
+        for (const result of results) {
+            const aId = result.models && result.models.A && result.models.A.id;
+            const bId = result.models && result.models.B && result.models.B.id;
+            const pair = canonicalPair(aId, bId);
+            if (!pair) continue;
+            const [leftId, rightId] = pair;
+            const groupKey = `${result.locationKey}|${leftId}|${rightId}`;
+            if (!groupMap.has(groupKey)) {
+                const record = recordById.get(result.recordId);
+                groupMap.set(groupKey, {
+                    key: groupKey, locationKey: result.locationKey,
+                    location: {
+                        key: result.locationKey,
+                        city: record && record.location ? record.location.city || '' : '',
+                        timezone: record && record.location ? record.location.timezone || '' : ''
+                    },
+                    leftId, rightId,
+                    leftName: names.get(leftId) || leftId,
+                    rightName: names.get(rightId) || rightId,
+                    metrics: {}
+                });
+            }
+            const group = groupMap.get(groupKey);
+            for (const key of ['tempMax', 'tempMin', 'precipAmount']) {
+                const metric = result.metrics && result.metrics[key];
+                if (!metric) continue;
+                if (!group.metrics[key]) {
+                    group.metrics[key] = {
+                        ...emptyMetricSummary(metric.label, metric.unit),
+                        _samples: new Map()
+                    };
+                }
+                const summary = group.metrics[key];
+                const classified = classifyComparison(result, key);
+                if (classified.status !== 'comparable') {
+                    summary.excludedByReason[classified.reason] = (summary.excludedByReason[classified.reason] || 0) + 1;
+                    continue;
+                }
+                const actualPair = canonicalPair(classified.sourceA, classified.sourceB);
+                if (!actualPair || actualPair[0] !== leftId || actualPair[1] !== rightId) {
+                    summary.excludedByReason['fallback-source'] = (summary.excludedByReason['fallback-source'] || 0) + 1;
+                    continue;
+                }
+                const leftError = classified.sourceA === leftId ? metric.errors.A : metric.errors.B;
+                const rightError = classified.sourceA === leftId ? metric.errors.B : metric.errors.A;
+                const leadDays = Verification.isFiniteNumber(result.leadDays) ? result.leadDays : 'unknown';
+                const sampleKey = `${result.locationKey}|${leftId}|${rightId}|${key}|${result.date}|${leadDays}`;
+                const candidate = {
+                    date: result.date, leadDays, leftError, rightError,
+                    collectedAt: result.collectedAt, savedDate: result.savedDate, resultId: result.recordId
+                };
+                if (!sampleMap.has(sampleKey) || earlierSample(candidate, sampleMap.get(sampleKey))) {
+                    sampleMap.set(sampleKey, candidate);
+                }
+            }
+        }
+        const groups = Array.from(groupMap.values());
+        for (const group of groups) {
+            for (const [key, summary] of Object.entries(group.metrics)) {
+                const samples = [];
+                for (const [sampleKey, sample] of sampleMap) {
+                    if (sampleKey.startsWith(`${group.locationKey}|${group.leftId}|${group.rightId}|${key}|`)) samples.push(sample);
+                }
+                delete summary._samples;
+                finalizeMetric(summary, samples);
+            }
+        }
+        return groups.sort((a, b) => a.key.localeCompare(b.key));
+    }
+
+    /**
+     * Summarise stored verification results in explicit location/requested
+     * model-pair groups. There is no pooled A/B metric and no slot-based label.
      */
     function getSummary(options = {}) {
         const now = options.now instanceof Date ? options.now : (options.now ? new Date(options.now) : new Date());
-        const records = Storage.getEligibleForecasts();
-        const verifications = Storage.getVerifications();
+        const records = options.records !== undefined ? options.records : Storage.getEligibleForecasts();
+        const verifications = options.verifications !== undefined ? options.verifications : Storage.getVerifications();
         const results = Object.values(verifications)
             .filter(result => result && result.schemaVersion === 1 && result.metrics)
             .sort((a, b) => String(b.date).localeCompare(String(a.date)) ||
                 String(b.verifiedAt || '').localeCompare(String(a.verifiedAt || '')));
-
-        const metricKeys = ['tempMax', 'tempMin', 'precipAmount'];
-        const metrics = {};
-        for (const key of metricKeys) {
-            const rows = results.map(result => ({ result, metric: result.metrics[key] })).filter(row => row.metric);
-            const common = rows.filter(row => Verification.isFiniteNumber(row.metric.errors.A) && Verification.isFiniteNumber(row.metric.errors.B));
-
-            const byLeadMap = new Map();
-            for (const row of common) {
-                const lead = Verification.isFiniteNumber(row.result.leadDays) ? row.result.leadDays : 'unknown';
-                if (!byLeadMap.has(lead)) byLeadMap.set(lead, { leadDays: lead, a: [], b: [], count: 0 });
-                const bucket = byLeadMap.get(lead);
-                bucket.a.push(row.metric.errors.A);
-                bucket.b.push(row.metric.errors.B);
-                bucket.count++;
-            }
-            const byLead = Array.from(byLeadMap.values())
-                .sort((x, y) => String(x.leadDays).localeCompare(String(y.leadDays)))
-                .map(bucket => ({
-                    leadDays: bucket.leadDays,
-                    count: bucket.count,
-                    unit: rows[0]?.metric.unit || null,
-                    a: meanOf(bucket.a),
-                    b: meanOf(bucket.b)
-                }));
-
-            metrics[key] = {
-                label: rows[0]?.metric.label || key,
-                unit: rows[0]?.metric.unit || null,
-                count: common.length,
-                excluded: rows.length - common.length,
-                a: meanOf(common.map(row => row.metric.errors.A)),
-                b: meanOf(common.map(row => row.metric.errors.B)),
-                byLead
-            };
-        }
-
+        const groups = buildGroups(results, records);
         const candidates = getCandidates(records, verifications, now);
         return {
             verifiedDays: results.length,
             totalRecords: records.length,
             legacyRecords: Storage.getLegacyForecasts().length,
             pendingCandidates: candidates.length,
-            metrics,
+            groups,
             days: results,
             latest: results[0] || null
         };
@@ -202,6 +341,8 @@ const Battles = (() => {
     return {
         verifyEligibleDays,
         getSummary,
+        buildGroups,
+        canonicalPair,
         getCandidates,
         verificationKey
     };

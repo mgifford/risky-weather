@@ -238,9 +238,16 @@ valid value: 0 mm versus 0 mm is a zero error, while `null` versus 0 is
 unscored.
 
 `Verification.evaluateDay` reports per-metric predictions, observed value,
-errors, and a "smaller absolute error" label only when both errors exist. It
-also stores the maximum-hourly probability values separately with
-`scored: false` and its semantics note.
+errors, actual source IDs and kinds for both slots, a `comparable` flag and an
+exclusion reason. A "smaller absolute error" label exists only when the two
+actual source model IDs are known and distinct as well as both errors existing.
+The exclusion reasons are `missing-observation`, `missing-prediction`,
+`unknown-source` and `shared-source`; fallback actual pairs outside the
+requested pair are then excluded at group level as `fallback-source`. A field
+can therefore be excluded from the requested pair on its own day while another
+field from the same forecast remains comparable. It also stores the
+maximum-hourly probability values separately with `scored: false` and its
+semantics note.
 
 ### 4.4 Archive fetch behaviour
 
@@ -254,21 +261,39 @@ idempotent because already-stored `recordId|validDate` pairs are skipped.
 
 ## 5. Summary and UI
 
-`Battles.getSummary` produces:
+`Battles.getSummary` produces summary totals (`verifiedDays`, `totalRecords`,
+`legacyRecords`, `pendingCandidates`), the stored per-day results, and
+`groups`. There is no pooled `metrics` object and no A/B slot mean.
 
-- `verifiedDays`, `totalRecords`, `legacyRecords`, `pendingCandidates`;
-- per metric `{label, unit, count, excluded, a, b, byLead[]}` on common valid
-  days only;
-- the stored per-day results, newest first.
+A group is keyed by location key and the canonical (sorted) requested model
+pair. It carries the pair names and ids, location metadata, per-metric
+`sampleCount`, `distinctValidDays`, `dateStart`, `dateEnd`, left/right mean
+absolute error, `excluded`, `excludedByReason` and numerically sorted
+`byLead` buckets. Reverse selector order uses the same group and aligns each
+error to the model id rather than to the A/B slot.
 
-The battle section and "latest verified forecast" use this one normalized
-result shape. There is no combined overall winner, no scoreboard streak, and
-no "high confidence" wording. The interface labels the metric units and shows
-sample counts, lead time, model names and identifiers, observation source
-(retrieved time and reanalysis caveat), the probability-semantics caveat and
-the verification method. On first visit it shows an explicit empty state.
-Legacy rows are noted as unverified. Pending archive days are explained as
-not scored.
+Only a comparable result whose actual source pair equals the requested pair
+contributes to that group. A GEM Global fallback paired with ECMWF is counted
+as `fallback-source` in the requested GEM Regional group, not shown as if it
+were GEM Regional; a shared actual source is excluded as `shared-source`.
+Unknown provenance is excluded, never credited to the requested label. A
+field-level fallback excludes only that metric on that day.
+
+One sample exists per location, canonical requested pair, metric, valid date
+and exact numeric lead time. If multiple eligible records produce that key,
+the earliest `collectedAt` (then record id) is selected deterministically;
+other results are not double-counted. `distinctValidDays` counts unique valid
+dates among the selected samples. Leads are numeric and sorted numerically;
+unknown leads sort last.
+
+The battle section filters to the current location and requested pair by
+default and puts other saved location/model-pair groups behind an explicit
+"Other saved location and model-pair comparisons" disclosure. It uses group-
+owned labels, shows unit, common n, distinct days, coverage dates, exclusion
+reasons and lead breakdowns, and keeps the existing per-day details. The same
+no-winner, no-scoreboard, observation-source and probability-semantics rules
+remain. On first visit, no comparable groups and legacy/pending states are
+explained. Filtering and unit switching do not make network requests.
 
 The previous "yesterday's result" winner banner, `showWinner`/`showDraw` and
 `updateScoreboard` paths were removed. The old scoreboard section remains in
@@ -380,7 +405,7 @@ npm run test:e2e      # Playwright: subpath load, reload idempotency, DOM fixtur
 npm run test:all      # all of the above
 ```
 
-Results on 2026-12-21 (Node v22.23.5): `npm test` = 125 tests, 125 pass;
+Results on 2026-12-21 (Node v22.23.5): `npm test` = 131 tests, 131 pass;
 `npm run test:e2e` = 16 tests, 16 pass. Re-run rather than trusting these
 numbers after changes.
 
@@ -398,6 +423,7 @@ Unit test groups:
 - `tests/climate_projections.test.js` — fixed-dataset climate period means, threshold counts, seasonal boundaries, leap days, 90% coverage, units, model-field isolation, zero baseline, deltas and model range/median.
 - `tests/climate_api.test.js` — climate request validation/URL contract, boundary-month inclusion, mocked fetch success/error/abort and no-fetch-on-invalid behavior.
 - `tests/model_registry.test.js` and `tests/geo_model_config.test.js` — country-code model defaults, metadata/fallback/capability records, blend field generation, pair validation and the no-bounding-box selection boundary.
+- `tests/verification_groups.test.js` — three independent location/pair groups, reverse-pair alignment, numeric lead buckets, duplicate suppression, shared-source exclusion and field-level fallback exclusion.
 - `tests/forecast_provenance.test.js` — independent per-model/date/field provenance, either-column GEM fallback, unsuffixed single-model fallback, shared comparator source, zero, duplicate dates and incompatible units.
 - Storage provenance-migration tests — raw old-record quarantine, old verification exclusion and idempotence; old cache quarantine. The browser provenance fixture checks both model orders and source-note placement.
 - `tests/api.test.js` — date alignment in GEM blending, no comparison-model fallback, requested archive fields/units, archive error → null.

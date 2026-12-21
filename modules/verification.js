@@ -354,6 +354,11 @@ const Verification = (() => {
             precipAmount: actual.precipitationSumMm
         };
         const metrics = {};
+        const sourceFor = (day, key) => {
+            const entry = day && day.provenance && day.provenance[key];
+            if (!entry || typeof entry !== 'object') return { id: null, kind: 'unknown' };
+            return { id: entry.actualSourceModelId || null, kind: entry.kind || 'unknown' };
+        };
 
         for (const key of Object.keys(METRICS)) {
             const predictedA = dayA ? dayA[METRICS[key].recordField] : null;
@@ -361,8 +366,16 @@ const Verification = (() => {
             const observed = actualByMetric[key];
             const errorA = absoluteError(predictedA, observed);
             const errorB = absoluteError(predictedB, observed);
+            const sourceA = sourceFor(dayA, key);
+            const sourceB = sourceFor(dayB, key);
+            let exclusion = null;
+            if (!isFiniteNumber(observed)) exclusion = 'missing-observation';
+            else if (!isFiniteNumber(predictedA) || !isFiniteNumber(predictedB)) exclusion = 'missing-prediction';
+            else if (!sourceA.id || !sourceB.id) exclusion = 'unknown-source';
+            else if (sourceA.id === sourceB.id) exclusion = 'shared-source';
+            const comparable = exclusion === null;
             let closer = null;
-            if (errorA !== null && errorB !== null) {
+            if (comparable && errorA !== null && errorB !== null) {
                 closer = errorA < errorB ? 'A' : errorB < errorA ? 'B' : 'tie';
             }
             metrics[key] = {
@@ -371,7 +384,13 @@ const Verification = (() => {
                 actual: isFiniteNumber(observed) ? observed : null,
                 predictions: { A: isFiniteNumber(predictedA) ? predictedA : null, B: isFiniteNumber(predictedB) ? predictedB : null },
                 errors: { A: errorA, B: errorB },
-                closer
+                closer,
+                actualSourceA: sourceA.id,
+                actualSourceB: sourceB.id,
+                sourceKindA: sourceA.kind,
+                sourceKindB: sourceB.kind,
+                comparable,
+                exclusion
             };
         }
 

@@ -10,7 +10,7 @@
     "ci:a11y": "node scripts/ci-a11y.js",
     "ci:security": "node scripts/ci-security.js",
     "ci:qa": "npm run ci:security && npm run ci:a11y",
-    "test": "node --test tests/verification.test.js tests/storage.test.js tests/verification-flow.test.js tests/api.test.js tests/scenario.test.js tests/alerts.test.js tests/climate.test.js tests/location.test.js tests/pwa.test.js tests/units.test.js tests/theme-contrast.test.js tests/model_registry.test.js tests/geo_model_config.test.js tests/climate_projections.test.js tests/climate_api.test.js tests/forecast_provenance.test.js",
+    "test": "node --test tests/verification.test.js tests/storage.test.js tests/verification-flow.test.js tests/api.test.js tests/scenario.test.js tests/alerts.test.js tests/climate.test.js tests/location.test.js tests/pwa.test.js tests/units.test.js tests/theme-contrast.test.js tests/model_registry.test.js tests/geo_model_config.test.js tests/climate_projections.test.js tests/climate_api.test.js tests/forecast_provenance.test.js tests/verification_groups.test.js",
     "test:browser": "node --test tests/browser.test.js",
     "test:all": "node --test tests/*.test.js",
     "test:e2e": "node --test tests/browser.test.js",

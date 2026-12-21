@@ -17,6 +17,14 @@ const App = (() => {
     let activeAbortController = null;
     const loadedBlockScripts = new Set();
 
+    function historyContext() {
+        if (!currentSelection || !currentConfig) return null;
+        return {
+            locationKey: Verification.locationKey(currentSelection.lat, currentSelection.lon),
+            modelIds: [currentConfig.modelA, currentConfig.modelB]
+        };
+    }
+
     /**
      * Initialize application
      *
@@ -241,7 +249,7 @@ const App = (() => {
                 console.warn('Could not update action text for display units:', error);
             }
         }
-        Promise.resolve(UI.renderBattleHistory())
+        Promise.resolve(UI.renderBattleHistory(historyContext()))
             .then(() => {
                 const summary = Battles.getSummary();
                 if (summary.latest) UI.renderRealityCheck(summary.latest);
@@ -351,7 +359,7 @@ const App = (() => {
         updateStorageDisplay();
         if (typeof UI.clearRealityCheck === 'function') UI.clearRealityCheck();
         try {
-            await UI.renderBattleHistory();
+            await UI.renderBattleHistory(historyContext());
         } catch (error) {
             console.warn('Could not refresh the empty history view:', error);
         }
@@ -753,7 +761,7 @@ const App = (() => {
 
         // Show verified comparisons, or a clear empty state on first visit.
         try {
-            await UI.renderBattleHistory();
+            await UI.renderBattleHistory(historyContext());
             const summary = Battles.getSummary();
             if (summary.latest) UI.renderRealityCheck(summary.latest);
         } catch (battleError) {
