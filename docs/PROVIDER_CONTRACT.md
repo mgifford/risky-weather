@@ -59,9 +59,13 @@ probability is `provider-derived`, not a deterministic model identity.
 
 The old date-only `byDate` map was ambiguous because it could be applied to
 both requested models. New records copy only their own model/date/field
-entry. A historical v7 record created under the old map still exists in local
-storage and is not automatically relabelled; its migration/quarantine is a #30
-follow-up.
+entry. A v2 record with the old string provenance is copied raw to
+`history_provenance_quarantine_v1`, marked legacy/quarantined and excluded
+from scoring; its derived verification results are moved to
+`verifications_provenance_quarantine_v1`. Old cache entries without schema-1
+by-model provenance are quarantined instead of reused. The migration is
+idempotent and the cache inspector / verification detail summarize the
+visible source transition.
 
 The accessible model selector offers two allowlisted choices. GEM Regional is
 disabled with an explanation unless the selected location has Canadian country

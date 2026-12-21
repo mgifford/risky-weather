@@ -19,6 +19,10 @@ const Storage = (() => {
         MIGRATION: `migration_${VERSION}`,
         SCOREBOARD: `scoreboard_${VERSION}`,
         FORECAST_CACHE: 'forecast_cache_v1',
+        PROVENANCE_MIGRATION: 'provenance_migration_v1',
+        PROVENANCE_QUARANTINE_HISTORY: 'history_provenance_quarantine_v1',
+        PROVENANCE_QUARANTINE_VERIFICATIONS: 'verifications_provenance_quarantine_v1',
+        PROVENANCE_QUARANTINE_CACHE: 'forecast_cache_provenance_quarantine_v1',
         // Pre-v7 data (kept for inspection, never used for scoring).
         LEGACY_HISTORY: 'history_v6',
         LEGACY_SCOREBOARD: 'scoreboard_v6',
@@ -137,9 +141,99 @@ const Storage = (() => {
         });
     }
 
+    function hasLegacyStringProvenance(record) {
+        if (!record || record.provenanceSchemaVersion === 1) return false;
+        for (const slot of ['modelA', 'modelB']) {
+            const days = record.forecasts && record.forecasts[slot] && record.forecasts[slot].days;
+            if (!Array.isArray(days)) continue;
+            for (const day of days) {
+                if (!day || !day.provenance || typeof day.provenance !== 'object') continue;
+                for (const value of Object.values(day.provenance)) {
+                    if (typeof value === 'string') return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    function cacheHasCurrentProvenance(entry) {
+        const provenance = entry && entry.forecast && entry.forecast.provenance;
+        return Boolean(provenance && provenance.schemaVersion === 1 && provenance.byModel);
+    }
+
+    /**
+     * Old v2 records could copy a single date-only GEM provenance map onto both
+     * model columns. Archive the raw affected records, quarantine them from
+     * scoring and remove only their derived verification results. Old caches
+     * without by-model provenance are moved to quarantine so a fresh fetch is
+     * required. Idempotent through provenance_migration_v1.
+     */
+    function migrateProvenanceHistory() {
+        if (readJSON(KEYS.PROVENANCE_MIGRATION, null)) return;
+        const history = readJSON(KEYS.HISTORY, []);
+        const verifications = readJSON(KEYS.VERIFICATIONS, {});
+        const cache = readJSON(KEYS.FORECAST_CACHE, {});
+        const quarantinedRecords = readJSON(KEYS.PROVENANCE_QUARANTINE_HISTORY, []);
+        const quarantinedVerifications = readJSON(KEYS.PROVENANCE_QUARANTINE_VERIFICATIONS, []);
+        const quarantinedCache = readJSON(KEYS.PROVENANCE_QUARANTINE_CACHE, []);
+
+        const affectedIds = new Set();
+        let recordCount = 0;
+        let verificationCount = 0;
+        let cacheCount = 0;
+        const nextHistory = (Array.isArray(history) ? history : []).map(record => {
+            if (!hasLegacyStringProvenance(record)) return record;
+            recordCount++;
+            if (record.id) affectedIds.add(record.id);
+            quarantinedRecords.push(record);
+            return {
+                ...record,
+                schemaVersion: 0,
+                legacy: true,
+                verificationEligible: false,
+                provenanceQuarantined: true,
+                legacyNote: 'Retained for inspection only. This pre-provenance snapshot used a date-only source map that could be copied to the wrong model, so it is excluded from scientific scoring.'
+            };
+        });
+
+        const nextVerifications = {};
+        if (verifications && typeof verifications === 'object' && !Array.isArray(verifications)) {
+            for (const [key, result] of Object.entries(verifications)) {
+                const recordId = key.split('|')[0];
+                if (affectedIds.has(recordId)) {
+                    quarantinedVerifications.push({ key, result });
+                    verificationCount++;
+                } else {
+                    nextVerifications[key] = result;
+                }
+            }
+        }
+
+        const nextCache = {};
+        if (cache && typeof cache === 'object' && !Array.isArray(cache)) {
+            for (const [key, entry] of Object.entries(cache)) {
+                if (cacheHasCurrentProvenance(entry)) nextCache[key] = entry;
+                else { quarantinedCache.push({ key, entry }); cacheCount++; }
+            }
+        }
+
+        if (recordCount) writeJSON(KEYS.HISTORY, nextHistory);
+        if (verificationCount) writeJSON(KEYS.VERIFICATIONS, nextVerifications);
+        if (cacheCount) writeJSON(KEYS.FORECAST_CACHE, nextCache);
+        if (recordCount) writeJSON(KEYS.PROVENANCE_QUARANTINE_HISTORY, quarantinedRecords);
+        if (verificationCount) writeJSON(KEYS.PROVENANCE_QUARANTINE_VERIFICATIONS, quarantinedVerifications);
+        if (cacheCount) writeJSON(KEYS.PROVENANCE_QUARANTINE_CACHE, quarantinedCache);
+        writeJSON(KEYS.PROVENANCE_MIGRATION, {
+            migratedAt: new Date().toISOString(), quarantinedRecords: recordCount,
+            quarantinedVerifications: verificationCount, quarantinedCaches: cacheCount,
+            note: 'Old date-only provenance records and derived results are retained in quarantine but never scored.'
+        });
+    }
+
     return {
         KEYS,
         migrateLegacyHistory,
+        migrateProvenanceHistory,
 
         // Location Storage. Accepts either an already-normalised selection
         // object or the older (lat, lon, city, country) signature.
@@ -185,6 +279,8 @@ const Storage = (() => {
         /** Remove forecast history and verification data only. Preferences and location survive. */
         clearHistoryData() {
             [KEYS.HISTORY, KEYS.VERIFICATIONS, KEYS.MIGRATION, KEYS.FORECAST_CACHE,
+                KEYS.PROVENANCE_MIGRATION, KEYS.PROVENANCE_QUARANTINE_HISTORY,
+                KEYS.PROVENANCE_QUARANTINE_VERIFICATIONS, KEYS.PROVENANCE_QUARANTINE_CACHE,
                 KEYS.LEGACY_HISTORY, KEYS.LEGACY_SCOREBOARD, KEYS.LEGACY_LAST_SCORED]
                 .forEach(removeRaw);
         },
@@ -192,6 +288,7 @@ const Storage = (() => {
         /** Last successful live response for a normalized location key. */
         getCachedForecast(locationKey) {
             if (!locationKey) return null;
+            migrateProvenanceHistory();
             const cache = readJSON(KEYS.FORECAST_CACHE, {});
             const entry = cache && typeof cache === 'object' ? cache[locationKey] : null;
             if (!entry || !entry.forecast || !entry.forecast.daily || !entry.savedAt) return null;
@@ -199,6 +296,7 @@ const Storage = (() => {
         },
 
         saveCachedForecast(locationKey, entry) {
+            migrateProvenanceHistory();
             if (!locationKey || !entry || !entry.forecast || !entry.forecast.daily) return false;
             const cache = readJSON(KEYS.FORECAST_CACHE, {});
             const next = (cache && typeof cache === 'object' && !Array.isArray(cache)) ? cache : {};
@@ -224,6 +322,7 @@ const Storage = (() => {
             if (record.simulation) return false; // synthetic data must never enter live state
 
             migrateLegacyHistory();
+            migrateProvenanceHistory();
             const locationKey = record.location?.key;
             if (!locationKey) {
                 console.warn('Storage: refusing to save a record without a location key');
@@ -304,6 +403,7 @@ const Storage = (() => {
         // All historical forecast records (v2 plus marked legacy records).
         getHistoricalForecasts() {
             migrateLegacyHistory();
+            migrateProvenanceHistory();
             const history = readJSON(KEYS.HISTORY, []);
             return Array.isArray(history) ? history : [];
         },
@@ -335,6 +435,7 @@ const Storage = (() => {
 
         // Verification results: keyed by `${recordId}|${validDate}`.
         getVerifications() {
+            migrateProvenanceHistory();
             const value = readJSON(KEYS.VERIFICATIONS, {});
             return value && typeof value === 'object' ? value : {};
         },

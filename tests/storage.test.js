@@ -226,7 +226,7 @@ test('updateUrl writes rounded validated coordinates and preserves unrelated que
 
 test('last-known forecast cache keeps at most five locations and is cleared with history data', () => {
   const { Storage } = setup();
-  const entry = { savedAt: '2026-12-20T12:00:00.000Z', forecast: { daily: { time: ['2026-12-20'] } }, current: null };
+  const entry = { savedAt: '2026-12-20T12:00:00.000Z', forecast: { daily: { time: ['2026-12-20'] }, provenance: { schemaVersion: 1, byModel: { modelA: {}, modelB: {} } } }, current: null };
   for (let i = 0; i < 6; i++) {
     Storage.saveCachedForecast('loc-' + i, { ...entry, savedAt: `2026-12-${10 + i}T12:00:00.000Z` });
   }
@@ -237,4 +237,65 @@ test('last-known forecast cache keeps at most five locations and is cleared with
 
   Storage.clearHistoryData();
   assert.equal(Storage.getCachedForecast('loc-5'), null);
+});
+
+test('date-only provenance records and derived results are quarantined and preserved', () => {
+  const { Storage, localStorage } = setup();
+  const ambiguous = makeRecord({ id: 'ambiguous-1', savedDate: '2026-01-01' });
+  ambiguous.forecasts.modelA.days = [{
+    date: '2026-01-01', tempMax: 1, tempMin: 0, precipAmount: 0,
+    provenance: { tempMax: 'gem_regional', tempMin: 'gem_global' }
+  }];
+  ambiguous.forecasts.modelB.days = [{
+    date: '2026-01-01', tempMax: 2, tempMin: 1, precipAmount: 1,
+    provenance: { tempMax: 'gem_regional', tempMin: 'gem_global' }
+  }];
+  const current = makeRecord({ id: 'current-1', savedDate: '2026-01-02', provenanceSchemaVersion: 1 });
+  localStorage.setItem('history_v7', JSON.stringify([ambiguous, current]));
+  localStorage.setItem('verifications_v7', JSON.stringify({
+    'ambiguous-1|2026-01-01': { schemaVersion: 1, recordId: 'ambiguous-1', date: '2026-01-01' },
+    'current-1|2026-01-02': { schemaVersion: 1, recordId: 'current-1', date: '2026-01-02' }
+  }));
+  localStorage.setItem('app_units', 'metric');
+
+  const history = Storage.getHistoricalForecasts();
+  const old = history.find(record => record.id === 'ambiguous-1');
+  const fresh = history.find(record => record.id === 'current-1');
+  assert.equal(old.legacy, true);
+  assert.equal(old.provenanceQuarantined, true);
+  assert.equal(old.schemaVersion, 0);
+  assert.equal(old.forecasts.modelA.days[0].tempMax, 1, 'raw values remain inspectable');
+  assert.equal(fresh.legacy, false);
+  assert.equal(Storage.getEligibleForecasts().length, 1);
+  assert.equal(Storage.getEligibleForecasts()[0].id, 'current-1');
+
+  const activeVerifications = Storage.getVerifications();
+  assert.equal(activeVerifications['ambiguous-1|2026-01-01'], undefined);
+  assert.ok(activeVerifications['current-1|2026-01-02']);
+  assert.equal(localStorage.getItem('app_units'), 'metric');
+
+  const quarantine = JSON.parse(localStorage.getItem('history_provenance_quarantine_v1'));
+  assert.equal(quarantine.length, 1);
+  assert.equal(quarantine[0].id, 'ambiguous-1');
+  assert.equal(quarantine[0].forecasts.modelB.days[0].provenance.tempMax, 'gem_regional');
+  const savedVerifications = JSON.parse(localStorage.getItem('verifications_provenance_quarantine_v1'));
+  assert.equal(savedVerifications.length, 1);
+  assert.equal(savedVerifications[0].key, 'ambiguous-1|2026-01-01');
+
+  Storage.migrateProvenanceHistory();
+  assert.equal(JSON.parse(localStorage.getItem('history_provenance_quarantine_v1')).length, 1, 'migration is idempotent');
+  assert.equal(Storage.getEligibleForecasts().length, 1);
+});
+
+test('old cached forecasts without by-model provenance are quarantined and excluded from reuse', () => {
+  const { Storage, localStorage } = setup();
+  const oldEntry = { savedAt: '2026-12-20T12:00:00.000Z', forecast: { daily: { time: ['2026-12-20'] }, provenance: { byDate: { '2026-12-20': { tempMax: 'gem_regional' } } } } };
+  const newEntry = { savedAt: '2026-12-21T12:00:00.000Z', forecast: { daily: { time: ['2026-12-21'] }, provenance: { schemaVersion: 1, byModel: { modelA: {}, modelB: {} } } } };
+  localStorage.setItem('forecast_cache_v1', JSON.stringify({ old: oldEntry, current: newEntry }));
+  assert.equal(Storage.getCachedForecast('old'), null);
+  assert.ok(Storage.getCachedForecast('current'));
+  const quarantine = JSON.parse(localStorage.getItem('forecast_cache_provenance_quarantine_v1'));
+  assert.equal(quarantine.length, 1);
+  assert.equal(quarantine[0].key, 'old');
+  assert.equal(quarantine[0].entry.forecast.provenance.byDate['2026-12-20'].tempMax, 'gem_regional');
 });

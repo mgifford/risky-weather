@@ -111,6 +111,23 @@ const UI = (() => {
         wrap.appendChild(makeElement('p', {
             text: `Model A: ${result.models.A.name} (${result.models.A.id}). Model B: ${result.models.B.name} (${result.models.B.id}).`
         }));
+        for (const slot of ['A', 'B']) {
+            const entries = result.models[slot].provenance || {};
+            const fallback = [];
+            const unknown = [];
+            for (const [field, entry] of Object.entries(entries)) {
+                if (!entry || typeof entry !== 'object') continue;
+                const isFallback = entry.kind === 'fallback' || (entry.kind === 'provider-derived' && entry.fallbackModelId);
+                if (isFallback) fallback.push(`${field} from ${entry.actualSourceModelId || entry.fallbackModelId || 'unknown source'}`);
+                else if (entry.kind === 'unknown') unknown.push(field);
+            }
+            if (fallback.length || unknown.length) {
+                const parts = [];
+                if (fallback.length) parts.push(`Fallback source: ${fallback.join(', ')}.`);
+                if (unknown.length) parts.push(`Source unknown for ${unknown.join(', ')}.`);
+                wrap.appendChild(makeElement('p', { text: `${result.models[slot].name}: ${parts.join(' ')}` }));
+            }
+        }
 
         const table = makeElement('table', { className: 'forecast-table' });
         table.appendChild(makeElement('caption', {
@@ -826,6 +843,10 @@ const UI = (() => {
                 app_units: 'Measurement unit preference (auto, metric or US customary)',
                 migration_v7: 'Timestamp and note about legacy v6 data migration',
                 forecast_cache_v1: 'Last successful forecast/current response per location with retrieval time; shown only after a failed refresh and marked stale',
+                provenance_migration_v1: 'One-time provenance migration record',
+                history_provenance_quarantine_v1: 'Raw old records with ambiguous date-only provenance, kept for inspection only',
+                verifications_provenance_quarantine_v1: 'Verification results derived from quarantined old records; excluded from scoring',
+                forecast_cache_provenance_quarantine_v1: 'Old cached forecasts without by-model provenance; excluded from reuse',
                 history_v6: 'Legacy v6 forecasts — retained but marked unverified and not scored',
                 scoreboard_v6: 'Legacy v6 scoreboard — retained but no longer used or displayed',
                 last_scored_date_v6: 'Legacy v6 last-scored date — not used'
@@ -871,6 +892,7 @@ const UI = (() => {
                 `Normalized forecast snapshots: ${history.filter(record => record && !record.legacy).length}`,
                 `Legacy unverified records: ${history.filter(record => record && record.legacy).length}`,
                 `Saved verification results: ${Object.keys(verifications).length}`,
+                `Provenance-quarantined records: ${history.filter(record => record && record.provenanceQuarantined).length}`,
                 `Approximate stored text size: ${approximateBytes} characters (${(approximateBytes / 1024).toFixed(1)} KB)`,
                 `Retention: at most 31 collection dates per location and 180 days relative to that location's newest saved date`,
                 storageStatus && !storageStatus.persistent
@@ -890,6 +912,30 @@ const UI = (() => {
                 statusLines.push(`Coverage: ${info.city || 'Unnamed location'} (${key}) — ${info.count} snapshot(s)`);
             });
             addBox(makeElement('div', { text: statusLines.join('\n'), style: { whiteSpace: 'pre-wrap' } }));
+
+            const latestRecord = history.find(record => record && !record.legacy && record.forecasts);
+            if (latestRecord) {
+                addHeading('Latest forecast provenance');
+                const provenanceLines = [`Collected: ${latestRecord.collectedAt || 'unknown'}`];
+                for (const slot of ['modelA', 'modelB']) {
+                    const model = latestRecord.forecasts[slot];
+                    if (!model) continue;
+                    let fallback = 0;
+                    let unknown = 0;
+                    let derived = 0;
+                    const sources = new Set();
+                    for (const day of model.days || []) {
+                        for (const entry of Object.values(day.provenance || {})) {
+                            if (!entry || typeof entry !== 'object') continue;
+                            if (entry.kind === 'fallback') { fallback++; if (entry.actualSourceModelId) sources.add(entry.actualSourceModelId); }
+                            else if (entry.kind === 'provider-derived') derived++;
+                            else if (entry.kind === 'unknown') unknown++;
+                        }
+                    }
+                    provenanceLines.push(`${model.name || model.id}: ${fallback} fallback value(s)${sources.size ? ' from ' + Array.from(sources).join(', ') : ''}, ${derived} provider-derived probability value(s), ${unknown} unknown-source value(s)`);
+                }
+                addBox(makeElement('div', { text: provenanceLines.join('\n'), style: { whiteSpace: 'pre-wrap' } }));
+            }
 
             addHeading('All stored app keys');
             if (allKeys.length > 0) {

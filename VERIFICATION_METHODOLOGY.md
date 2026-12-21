@@ -96,6 +96,7 @@ savedDate: local calendar date at collection (YYYY-MM-DD)
 collectedAt: ISO timestamp (retrieval time)
 location: { key, lat, lon, city, country, timezone }
 timezone: IANA name from the forecast response (falls back to UTC)
+provenanceSchemaVersion: 1 when normalized by-model provenance was supplied
 source: { provider, url, retrievedAt, modelRunTime: null, note }
 probabilitySemantics: { field, unit, aggregation, event: null, scored: false, reason }
 forecasts.modelA: { id, name, days: [...] }
@@ -132,8 +133,8 @@ rejects ambiguous both-key responses, validates unique ISO dates, lengths,
 timezone and canonical units for every non-null series, and sanitizes
 non-finite values to null with an `unknown` reason. It requests the fallback
 at most once and only when a requested regional model has a missing/unknown
-field. Full historical-record migration and cache/summary versioning remain a
-follow-up for #30.
+field. Old ambiguous records and caches are quarantined by the migration described
+below; they are never silently relabelled or scored.
 
 `Verification.isVerificationEligible` requires schema v2, a location key and
 timezone, both model identifiers, and `simulation !== true` and
@@ -151,9 +152,26 @@ score. Legacy records remain visible to the cache inspector but never enter
 scoring. There is no reinterpretation of their old `precip` field as an
 amount.
 
-The migration runs once and is idempotent (`migration_v7` records the note).
-`clearAll()` (the explicit reset button) removes both new and old keys.
-Records are stored with a maximum of 31 collection dates per location.
+The legacy v6 migration runs once and is idempotent (`migration_v7` records
+the note). `clearAll()` (the explicit reset button) removes both new and old
+keys. Records are stored with a maximum of 31 collection dates per location.
+
+### 3.1.1 Provenance quarantine
+
+`Storage.migrateProvenanceHistory()` runs once (`provenance_migration_v1`). A
+v2 record whose day provenance values are old strings (the date-only map was
+copied onto both models) is copied raw into
+`history_provenance_quarantine_v1`, then kept in `history_v7` only as a legacy
+record with `provenanceQuarantined: true`, `schemaVersion: 0` and no scoring
+eligibility. Its derived results are moved from `verifications_v7` into
+`verifications_provenance_quarantine_v1`; verification summaries cannot count
+them. Old cache entries without schema-1 `byModel` provenance are moved from
+`forecast_cache_v1` to `forecast_cache_provenance_quarantine_v1`. The active
+store then requires a fresh fetch. The raw copies, unrelated records, units,
+preferences and location are untouched. A second call does not duplicate or
+relabel anything. The cache inspector shows quarantine counts and the latest
+snapshot's fallback, provider-derived and unknown-source counts; the
+verification detail lists affected fields and their actual source model.
 
 ### 3.2 Idempotency and replacement
 
@@ -362,8 +380,8 @@ npm run test:e2e      # Playwright: subpath load, reload idempotency, DOM fixtur
 npm run test:all      # all of the above
 ```
 
-Results on 2026-12-21 (Node v22.23.5): `npm test` = 123 tests, 123 pass;
-`npm run test:e2e` = 15 tests, 15 pass. Re-run rather than trusting these
+Results on 2026-12-21 (Node v22.23.5): `npm test` = 125 tests, 125 pass;
+`npm run test:e2e` = 16 tests, 16 pass. Re-run rather than trusting these
 numbers after changes.
 
 Unit test groups:
@@ -381,6 +399,7 @@ Unit test groups:
 - `tests/climate_api.test.js` — climate request validation/URL contract, boundary-month inclusion, mocked fetch success/error/abort and no-fetch-on-invalid behavior.
 - `tests/model_registry.test.js` and `tests/geo_model_config.test.js` — country-code model defaults, metadata/fallback/capability records, blend field generation, pair validation and the no-bounding-box selection boundary.
 - `tests/forecast_provenance.test.js` — independent per-model/date/field provenance, either-column GEM fallback, unsuffixed single-model fallback, shared comparator source, zero, duplicate dates and incompatible units.
+- Storage provenance-migration tests — raw old-record quarantine, old verification exclusion and idempotence; old cache quarantine. The browser provenance fixture checks both model orders and source-note placement.
 - `tests/api.test.js` — date alignment in GEM blending, no comparison-model fallback, requested archive fields/units, archive error → null.
 - `tests/scenario.test.js` — allowlists/ranges/rejection, simulation badge,
   non-mutating application to both model slots, no live-state change.

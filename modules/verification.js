@@ -267,6 +267,8 @@ const Verification = (() => {
                 modelA: { id: config.modelA, name: config.nameA || config.modelA, days: alignedA },
                 modelB: { id: config.modelB, name: config.nameB || config.modelB, days: alignedB }
             },
+            provenanceSchemaVersion: data.provenance && Number.isFinite(data.provenance.schemaVersion)
+                ? data.provenance.schemaVersion : null,
             simulation: false,
             legacy: false
         };
@@ -390,8 +392,8 @@ const Verification = (() => {
             collectedAt: record.collectedAt,
             leadDays: dayA && isFiniteNumber(dayA.leadDays) ? dayA.leadDays : (dayB ? dayB.leadDays : null),
             models: {
-                A: { id: record.forecasts.modelA.id, name: record.forecasts.modelA.name },
-                B: { id: record.forecasts.modelB.id, name: record.forecasts.modelB.name }
+                A: { id: record.forecasts.modelA.id, name: record.forecasts.modelA.name, provenance: dayA && dayA.provenance ? dayA.provenance : {} },
+                B: { id: record.forecasts.modelB.id, name: record.forecasts.modelB.name, provenance: dayB && dayB.provenance ? dayB.provenance : {} }
             },
             observation: {
                 status: observationStatus,
