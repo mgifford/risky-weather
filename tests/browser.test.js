@@ -1127,3 +1127,61 @@ test('cache inspector is a keyboard modal: focus enters, Tab stays inside, Escap
   await page.waitForFunction(() => document.getElementById('cache-modal').open === true);
   assert.equal(await page.getAttribute('#cache-modal', 'aria-labelledby'), 'cache-modal-title');
 });
+
+test('main language toggle is visible and switches in place without fetching or changing saved history', async t => {
+  const { server, port } = await startStaticServer();
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); server.close(); });
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await context.newPage();
+  const requests = [];
+  const missingTranslations = [];
+  page.on('request', request => {
+    try { if (new URL(request.url()).hostname !== '127.0.0.1') requests.push(request.url()); } catch (error) {}
+  });
+  page.on('console', message => {
+    if (message.type() === 'warning' && message.text().includes('Translation missing for key:')) missingTranslations.push(message.text());
+  });
+  await installRoutes(page);
+  await page.goto(`http://127.0.0.1:${port}${PREFIX}?lat=51.5074&lon=-0.1278&blocks=education`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+  const before = await page.evaluate(() => ({
+    lang: document.documentElement.lang,
+    languageDisplay: getComputedStyle(document.getElementById('language-toggle-btn')).display,
+    languageLabel: document.getElementById('language-toggle-btn').getAttribute('aria-label'),
+    history: localStorage.getItem('history_v7'),
+    verifications: localStorage.getItem('verifications_v7')
+  }));
+  assert.equal(before.lang, 'en');
+  assert.notEqual(before.languageDisplay, 'none');
+  assert.match(before.languageLabel, /Switch language to Français/);
+  const requestCount = requests.length;
+
+  await page.click('#language-toggle-btn');
+  await page.waitForFunction(() => document.documentElement.lang === 'fr', null, { timeout: 5000 });
+  const after = await page.evaluate(() => ({
+    lang: document.documentElement.lang,
+    search: window.location.search,
+    languageLabel: document.getElementById('language-toggle-btn').getAttribute('aria-label'),
+    unitsLabel: document.querySelector('label[for="unit-system-select"]').textContent,
+    source: document.getElementById('location-source').textContent,
+    history: localStorage.getItem('history_v7'),
+    verifications: localStorage.getItem('verifications_v7'),
+    preference: localStorage.getItem('app_language')
+  }));
+  assert.equal(after.lang, 'fr');
+  assert.equal(new URLSearchParams(after.search).get('lang'), 'fr');
+  assert.match(after.languageLabel, /Changer la langue en English/);
+  assert.equal(after.unitsLabel, 'Unités de mesure');
+  assert.match(after.source, /Lieu partagé/);
+  assert.equal(after.preference, 'fr');
+  assert.equal(requests.length, requestCount, 'language switch must not request weather again');
+  assert.equal(after.history, before.history);
+  assert.equal(after.verifications, before.verifications);
+  assert.deepEqual(missingTranslations, []);
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+  assert.equal(await page.evaluate(() => document.documentElement.lang), 'fr');
+  assert.notEqual(await page.evaluate(() => getComputedStyle(document.getElementById('language-toggle-btn')).display), 'none');
+});

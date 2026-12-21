@@ -196,6 +196,11 @@ const Location = (() => {
     }
 
     function describeSource(source) {
+        if (typeof I18n !== 'undefined') {
+            const key = `location.source.${source}`;
+            const translated = I18n.t(key);
+            if (translated && translated !== key) return translated;
+        }
         return SOURCE_LABELS[source] || 'Location';
     }
 

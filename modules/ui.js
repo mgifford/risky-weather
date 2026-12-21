@@ -1063,20 +1063,18 @@ const UI = (() => {
          */
         updateLanguageToggle(hide = false) {
             const btn = ELEMENTS.languageToggleBtn;
-            if (!btn) {
-                console.warn('Language toggle button element not found');
-                return;
-            }
+            if (!btn) return;
             if (hide) {
                 btn.style.display = 'none';
                 return;
             }
+            btn.style.display = '';
             const currentLang = I18n.getCurrentLanguage();
             const nextLang = currentLang === 'en' ? 'fr' : 'en';
             const nextLangName = I18n.getLanguageName(nextLang);
-            const buttonText = I18n.t('ui.toggleLanguage', nextLangName);
-            console.log(`Setting language toggle button text: "${buttonText}" (current: ${currentLang}, next: ${nextLang})`);
-            btn.textContent = buttonText;
+            btn.textContent = I18n.t('ui.toggleLanguage', nextLangName);
+            btn.setAttribute('aria-label', I18n.t('ui.toggleLanguageLabel', nextLangName));
+            btn.setAttribute('title', I18n.t('ui.toggleLanguageLabel', nextLangName));
         },
 
         /**
@@ -1120,7 +1118,7 @@ const UI = (() => {
          * Register language toggle handler
          */
         onLanguageToggle(callback) {
-            // Disabled: language toggle hidden until localization is ready
+            if (ELEMENTS.languageToggleBtn) ELEMENTS.languageToggleBtn.addEventListener('click', callback);
         },
 
         /**
