@@ -16,6 +16,7 @@ Reviewed 2026-12-21 after Phase 0 and the Phase 1 reliability changes.
 - [docs/LICENSE_DECISION.md](LICENSE_DECISION.md): licence gap and pending maintainer decision.
 - [docs/UNITS.md](UNITS.md): display-unit preference, conversion rules and test coverage.
 - [design-tokens.md](../design-tokens.md): token roles, measured contrast, theme preference and media queries (partial 2A foundation).
+- [docs/WEATHERNEXT_FEASIBILITY.md](WEATHERNEXT_FEASIBILITY.md): Phase 3A provider/model provenance and WeatherNext access feasibility, with unknowns and no integration.
 
 ## Historical, retained for provenance
 

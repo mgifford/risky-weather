@@ -17,6 +17,10 @@ only. Checked 2026-12-21 against the code and provider documentation.
 | RSS climate-news feeds via public proxies | Feed URLs (for example The Guardian, BBC, Washington Post) fetched through allorigins.win or codetabs.com. | Optional | Only when the climate-news block is selected by the random block or `?blocks=rss`. | A news feed error, isolated to that block. |
 | Climate Action Tracker | `climateactiontracker.org` country pages via the same kind of public proxy. | Optional | Only when the CAT block is selected. | "Rating not available" inside that block. |
 
+WeatherNext is **not integrated**. The Phase 3A capability and provenance review is in
+[WEATHERNEXT_FEASIBILITY.md](WEATHERNEXT_FEASIBILITY.md); it records the
+separate Open-Meteo ensemble endpoint, costs and unknowns before any adapter.
+
 Dormant or removed: `api.weather.gc.ca` helpers are still exported but not
 called by the app; `bluesky-likes.js` is not loaded; the GDACS integration was
 removed earlier; the old province alert feed is known to return 404 and is not

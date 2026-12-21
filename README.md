@@ -83,6 +83,9 @@ The verification contract is in
 - The retained carbon and warming constants are unverified illustrative
   legacy inputs, documented in
   [docs/CLIMATE_ESTIMATES.md](./docs/CLIMATE_ESTIMATES.md).
+- WeatherNext remains a research candidate, not an integrated model. See
+  [docs/WEATHERNEXT_FEASIBILITY.md](docs/WEATHERNEXT_FEASIBILITY.md) for the
+  verified access limits and unknowns.
 
 Risky Weather is not fully WCAG 2.2 AA compliant. See
 [ACCESSIBILITY.md](./ACCESSIBILITY.md) for the statement and known gaps.
