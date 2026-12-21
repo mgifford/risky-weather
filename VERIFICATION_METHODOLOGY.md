@@ -337,7 +337,7 @@ npm run test:e2e      # Playwright: subpath load, reload idempotency, DOM fixtur
 npm run test:all      # all of the above
 ```
 
-Results on 2026-12-21 (Node v22.23.5): `npm test` = 113 tests, 113 pass;
+Results on 2026-12-21 (Node v22.23.5): `npm test` = 118 tests, 118 pass;
 `npm run test:e2e` = 14 tests, 14 pass. Re-run rather than trusting these
 numbers after changes.
 
@@ -352,7 +352,8 @@ Unit test groups:
 - `tests/verification-flow.test.js` — mocked archive: multi-visit idempotency
   independent of the newest record, city isolation, late/unavailable archive
   pending, missing-model exclusion from common comparisons, date-line and DST.
-- `tests/climate_projections.test.js` — fixed-dataset climate period means, threshold counts, leap days, 90% coverage, units, model-field isolation, zero baseline, deltas and model range/median.
+- `tests/climate_projections.test.js` — fixed-dataset climate period means, threshold counts, seasonal boundaries, leap days, 90% coverage, units, model-field isolation, zero baseline, deltas and model range/median.
+- `tests/climate_api.test.js` — climate request validation/URL contract, boundary-month inclusion, mocked fetch success/error/abort and no-fetch-on-invalid behavior.
 - `tests/model_registry.test.js` and `tests/geo_model_config.test.js` — country-code model defaults, metadata/fallback/capability records, blend field generation, pair validation and the no-bounding-box selection boundary.
 - `tests/api.test.js` — date alignment/provenance in GEM blending, no
   comparison-model fallback, requested archive fields/units, archive error → null.

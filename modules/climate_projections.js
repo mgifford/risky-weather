@@ -75,7 +75,26 @@ const ClimateProjections = (() => {
             if (months[hemisphere].includes(month)) { name = season; break; }
         }
         if (!name) return null;
-        return { key: name, name, seasonYear: month === 12 ? year + 1 : year };
+        return { key: name, name, code: seasonCode(name, latitude), seasonYear: month === 12 ? year + 1 : year };
+    }
+
+    function seasonCode(name, latitude) {
+        const north = { winter: 'DJF', spring: 'MAM', summer: 'JJA', autumn: 'SON' };
+        const south = { winter: 'JJA', spring: 'SON', summer: 'DJF', autumn: 'MAM' };
+        return (latitude < 0 ? south : north)[name] || null;
+    }
+
+    function seasonExpectedDays(name, latitude, window) {
+        const hemisphere = latitude < 0 ? 'south' : 'north';
+        const months = SEASONS[name][hemisphere];
+        let total = 0;
+        for (let year = window.startYear; year <= window.endYear; year++) {
+            for (const month of months) {
+                const monthYear = month === 12 ? year - 1 : year;
+                total += new Date(Date.UTC(monthYear, month, 0)).getUTCDate();
+            }
+        }
+        return total;
     }
 
     function findFieldKey(daily, field, modelId) {
@@ -143,6 +162,24 @@ const ClimateProjections = (() => {
         return annual;
     }
 
+    function seasonalBreakdown(dates, values, spec, window, latitude) {
+        const seasonal = {};
+        for (const name of Object.keys(SEASONS)) {
+            const subset = [];
+            for (let index = 0; index < dates.length; index++) {
+                const info = seasonForDate(dates[index], latitude);
+                if (info && info.name === name && info.seasonYear >= window.startYear && info.seasonYear <= window.endYear) {
+                    subset.push(values[index]);
+                }
+            }
+            seasonal[name] = {
+                ...aggregate(subset, spec, seasonExpectedDays(name, latitude, window)),
+                code: seasonCode(name, latitude)
+            };
+        }
+        return seasonal;
+    }
+
     /**
      * Summarize all supported metrics for one model over one named window.
      * `minCoverage` is fixed by the module at 90%; a metric below it is null,
@@ -171,7 +208,8 @@ const ClimateProjections = (() => {
                 field: spec.field,
                 threshold: spec.threshold,
                 operator: spec.operator,
-                annual: series.status === 'ok' ? annualBreakdown(series.dates, series.values, spec, window) : []
+                annual: series.status === 'ok' ? annualBreakdown(series.dates, series.values, spec, window) : [],
+                seasonal: series.status === 'ok' ? seasonalBreakdown(series.dates, series.values, spec, window, options.latitude) : {}
             };
         }
         return {

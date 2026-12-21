@@ -164,3 +164,34 @@ test('capabilities expose only the supported time-period mode', () => {
   assert.equal(CP.CAPABILITIES.probabilisticLikelihood, false);
   assert.equal(CP.MIN_COVERAGE, 0.9);
 });
+
+test('seasonal summaries use meteorological seasons and include the December boundary', () => {
+  const { CP } = setup();
+  const dates = [];
+  const cursor = new Date(Date.UTC(2019, 11, 1));
+  while (cursor <= new Date(Date.UTC(2020, 11, 31))) {
+    dates.push(cursor.toISOString().slice(0, 10));
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  const values = dates.map(date => {
+    const season = CP.seasonForDate(date, 45);
+    if (season.name === 'winter') return 0;
+    if (season.name === 'spring') return 10;
+    if (season.name === 'summer') return 20;
+    return 30;
+  });
+  const daily = { time: dates, temperature_2m_mean_MPI_ESM1_2_XR: values };
+  const units = { time: 'iso8601', temperature_2m_mean_MPI_ESM1_2_XR: '°C' };
+  const summary = CP.summarizePeriod({ daily, daily_units: units }, {
+    modelId: 'MPI_ESM1_2_XR', latitude: 45,
+    window: { startYear: 2020, endYear: 2020, label: '2020' }
+  });
+  const seasonal = summary.metrics.meanTemperature.seasonal;
+  assert.equal(seasonal.winter.value, 0);
+  assert.equal(seasonal.winter.validDays, 91);
+  assert.equal(seasonal.winter.code, 'DJF');
+  assert.equal(seasonal.spring.value, 10);
+  assert.equal(seasonal.summer.value, 20);
+  assert.equal(seasonal.autumn.value, 30);
+  assert.equal(summary.metrics.meanTemperature.annual[0].expectedDays, 366);
+});
