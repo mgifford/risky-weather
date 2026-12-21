@@ -44,6 +44,20 @@ function dailyArray(spec, count) {
   return Array.from({ length: count }, (_, i) => typeof spec === 'function' ? spec(i) : spec);
 }
 
+function makeDefaultProvenance(dates) {
+  const byModel = {};
+  for (const modelId of [CONFIG.modelA, CONFIG.modelB]) {
+    byModel[modelId] = {};
+    for (const date of dates) {
+      byModel[modelId][date] = {};
+      for (const key of ['tempMax', 'tempMin', 'precipAmount']) {
+        byModel[modelId][date][key] = { requestedModelId: modelId, actualSourceModelId: modelId, kind: 'native' };
+      }
+    }
+  }
+  return { schemaVersion: 1, byModel };
+}
+
 function makeData(timezone, dates, values = {}) {
   const daily = { time: dates };
   for (const [key, field] of Object.entries(FIELD_BY_KEY)) {
@@ -53,7 +67,7 @@ function makeData(timezone, dates, values = {}) {
       daily[`${field}_${modelId}`] = arr;
     }
   }
-  return { timezone, daily };
+  return { timezone, daily, provenance: makeDefaultProvenance(dates) };
 }
 
 let counter = 0;
@@ -151,7 +165,7 @@ test('eligible past forecasts are verified once across visits, independent of th
 
   const aggregate = Battles.getSummary({ now: '2026-01-03T15:00:00Z' });
   assert.equal(aggregate.verifiedDays, 3);
-  assert.ok(aggregate.metrics.tempMax.count >= 1);
+  assert.ok(aggregate.groups.some(group => group.metrics.tempMax && group.metrics.tempMax.sampleCount >= 1));
   assert.equal(aggregate.pendingCandidates, 0);
 });
 
@@ -254,12 +268,13 @@ test('summary excludes days where a model value is missing instead of declaring 
   assert.equal(result.metrics.tempMax.closer, null);
 
   const aggregate = Battles.getSummary({ now: '2026-01-02T15:00:00Z' });
-  assert.equal(aggregate.metrics.tempMax.count, 0);
-  assert.equal(aggregate.metrics.tempMax.excluded, 1);
-  assert.equal(aggregate.metrics.tempMax.a, null);
-  assert.equal(aggregate.metrics.tempMax.b, null);
+  const group = aggregate.groups.find(item => item.metrics.tempMax);
+  assert.equal(group.metrics.tempMax.sampleCount, 0);
+  assert.equal(group.metrics.tempMax.excludedByReason['missing-prediction'], 1);
+  assert.equal(group.metrics.tempMax.left, null);
+  assert.equal(group.metrics.tempMax.right, null);
   // Other metrics with both values remain comparable.
-  assert.equal(aggregate.metrics.tempMin.count, 1);
+  assert.equal(group.metrics.tempMin.sampleCount, 1);
 });
 
 test('day completion uses the location timezone at the date line', () => {

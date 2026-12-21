@@ -4,6 +4,7 @@
  */
 
 const UI = (() => {
+    let lastBattleHistoryContext = null;
     const ELEMENTS = {
         location: document.getElementById('location-display'),
         locationSource: document.getElementById('location-source'),
@@ -1442,7 +1443,8 @@ const UI = (() => {
          * Display verified per-metric comparisons. There is deliberately no
          * overall winner or "wins" streak: those mixed incompatible units.
          */
-        async renderBattleHistory() {
+        async renderBattleHistory(context = lastBattleHistoryContext) {
+            lastBattleHistoryContext = context || null;
             const container = document.getElementById('battle-history-section');
             if (!container) return;
 
@@ -1458,7 +1460,7 @@ const UI = (() => {
                     style: { margin: '0 0 12px 0', fontSize: '1.35rem', color: 'var(--text)' }
                 }));
                 wrap.appendChild(makeElement('p', {
-                    text: 'Saved forecasts are compared with Open-Meteo historical (reanalysis) observations after the forecast day has ended in the location\'s own time zone. Only days where both models and the observation have valid values are scored, separately for each metric. There is no overall winner: temperature errors are in degrees Celsius and precipitation amount errors are in millimetres.'
+                    text: 'Saved forecasts are compared with Open-Meteo historical (reanalysis) observations after the forecast day has ended in the location\'s own time zone. Results are grouped by location and requested model pair, then by actual source pair and metric. Only common valid days from the requested pair are averaged. There is no overall winner: temperature errors are in degrees Celsius and precipitation amount errors are in millimetres.'
                 }));
                 wrap.appendChild(makeElement('p', {
                     text: `Verified forecast days: ${summary.verifiedDays}. Awaiting archive data: ${summary.pendingCandidates}. Stored forecast snapshots: ${summary.totalRecords}.`
@@ -1485,65 +1487,111 @@ const UI = (() => {
                     return;
                 }
 
-                const names = summary.days[0]?.models || { A: { name: 'Model A' }, B: { name: 'Model B' } };
-                const summaryTable = makeElement('table', { className: 'forecast-table' });
-                summaryTable.appendChild(makeElement('caption', {
-                    text: 'Mean absolute error on common valid days, by metric (lower is closer to the observation; this is not an overall winner)'
-                }));
-                const thead = makeElement('thead');
-                const hr = makeElement('tr');
-                for (const label of ['Measure', names.A.name, names.B.name, 'Common valid days', 'Excluded days']) {
-                    hr.appendChild(makeElement('th', { text: label, attrs: { scope: 'col' } }));
-                }
-                thead.appendChild(hr);
-                summaryTable.appendChild(thead);
-                const stb = makeElement('tbody');
-                for (const key of ['tempMax', 'tempMin', 'precipAmount']) {
-                    const m = summary.metrics[key];
-                    const tr = makeElement('tr');
-                    tr.appendChild(makeElement('th', { text: `${m.label} (${displayMetricUnit(m.unit)})`, attrs: { scope: 'row' } }));
-                    tr.appendChild(makeElement('td', { text: m.count > 0 ? formatMetricDifference(m.a, m.unit) : 'Not scored' }));
-                    tr.appendChild(makeElement('td', { text: m.count > 0 ? formatMetricDifference(m.b, m.unit) : 'Not scored' }));
-                    tr.appendChild(makeElement('td', { text: String(m.count) }));
-                    tr.appendChild(makeElement('td', { text: String(m.excluded) }));
-                    stb.appendChild(tr);
-                }
-                summaryTable.appendChild(stb);
-                wrap.appendChild(summaryTable);
-                wrap.appendChild(makeElement('p', {
-                    style: { fontSize: '0.8rem', color: 'var(--subtext)' },
-                    text: 'The summary above mixes lead times. Compare models only on the same valid days and lead time; see the by-lead detail below. Missing forecasts or observations are excluded, never treated as a loss.'
-                }));
+                const contextPair = context && Array.isArray(context.modelIds)
+                    ? context.modelIds.slice().sort() : null;
+                const inContext = group => !context || !contextPair ||
+                    (group.locationKey === context.locationKey && group.leftId === contextPair[0] && group.rightId === contextPair[1]);
+                const primaryGroups = (summary.groups || []).filter(inContext);
+                const otherGroups = context ? (summary.groups || []).filter(group => !inContext(group)) : [];
 
-                const leadDetails = makeElement('details', {
-                    style: { marginTop: '12px' },
-                    children: [makeElement('summary', { text: 'Results by lead time' })]
-                });
-                for (const key of ['tempMax', 'tempMin', 'precipAmount']) {
-                    const m = summary.metrics[key];
-                    if (!m.byLead || m.byLead.length === 0) continue;
-                    const t = makeElement('table', { className: 'forecast-table' });
-                    t.appendChild(makeElement('caption', { text: `${m.label}: mean absolute error by lead time (common valid days only)` }));
-                    const h = makeElement('thead');
-                    const r = makeElement('tr');
-                    for (const label of ['Lead time (days)', names.A.name, names.B.name, 'Common valid days']) {
-                        r.appendChild(makeElement('th', { text: label, attrs: { scope: 'col' } }));
+                const buildGroup = group => {
+                    const groupWrap = makeElement('div', { style: { marginTop: '18px' } });
+                    const place = group.location && group.location.city ? group.location.city : group.locationKey;
+                    groupWrap.appendChild(makeElement('h4', {
+                        text: `${place}: ${group.leftName} vs ${group.rightName}`
+                    }));
+                    groupWrap.appendChild(makeElement('p', {
+                        style: { fontSize: '0.85rem', color: 'var(--subtext)' },
+                        text: `Location key: ${group.locationKey}. Requested pair: ${group.leftId} and ${group.rightId}.`
+                    }));
+                    const table = makeElement('table', { className: 'forecast-table' });
+                    table.appendChild(makeElement('caption', {
+                        text: `Mean absolute error on common valid days by metric for ${place} and the requested model pair (lower is closer to the observation; this is not an overall winner)`
+                    }));
+                    const thead = makeElement('thead');
+                    const hr = makeElement('tr');
+                    for (const label of ['Measure', group.leftName, group.rightName, 'Common valid days', 'Distinct valid days', 'Excluded']) {
+                        hr.appendChild(makeElement('th', { text: label, attrs: { scope: 'col' } }));
                     }
-                    h.appendChild(r);
-                    t.appendChild(h);
-                    const tb = makeElement('tbody');
-                    for (const bucket of m.byLead) {
+                    thead.appendChild(hr);
+                    table.appendChild(thead);
+                    const tbody = makeElement('tbody');
+                    for (const key of ['tempMax', 'tempMin', 'precipAmount']) {
+                        const m = group.metrics && group.metrics[key];
+                        if (!m) continue;
                         const tr = makeElement('tr');
-                        tr.appendChild(makeElement('th', { text: String(bucket.leadDays), attrs: { scope: 'row' } }));
-                        tr.appendChild(makeElement('td', { text: formatMetricDifference(bucket.a, m.unit) }));
-                        tr.appendChild(makeElement('td', { text: formatMetricDifference(bucket.b, m.unit) }));
-                        tr.appendChild(makeElement('td', { text: String(bucket.count) }));
-                        tb.appendChild(tr);
+                        tr.appendChild(makeElement('th', { text: `${m.label} (${displayMetricUnit(m.unit)})`, attrs: { scope: 'row' } }));
+                        tr.appendChild(makeElement('td', { text: m.sampleCount > 0 ? formatMetricDifference(m.left, m.unit) : 'Not scored' }));
+                        tr.appendChild(makeElement('td', { text: m.sampleCount > 0 ? formatMetricDifference(m.right, m.unit) : 'Not scored' }));
+                        tr.appendChild(makeElement('td', { text: String(m.sampleCount) }));
+                        tr.appendChild(makeElement('td', { text: String(m.distinctValidDays) }));
+                        tr.appendChild(makeElement('td', { text: String(m.excluded) }));
+                        tbody.appendChild(tr);
                     }
-                    t.appendChild(tb);
-                    leadDetails.appendChild(t);
+                    table.appendChild(tbody);
+                    groupWrap.appendChild(table);
+
+                    for (const key of ['tempMax', 'tempMin', 'precipAmount']) {
+                        const m = group.metrics && group.metrics[key];
+                        if (!m || m.sampleCount === 0) continue;
+                        const dates = m.dateStart ? `Valid dates: ${m.dateStart} to ${m.dateEnd}.` : 'Valid dates unavailable.';
+                        const reasons = Object.entries(m.excludedByReason || {})
+                            .map(([reason, count]) => `${reason}: ${count}`).join('; ');
+                        groupWrap.appendChild(makeElement('p', {
+                            style: { fontSize: '0.8rem', color: 'var(--subtext)' },
+                            text: `${m.label}: ${dates}${reasons ? ` Excluded (${reasons}).` : ''}`
+                        }));
+                        if (m.byLead && m.byLead.length > 0) {
+                            const details = makeElement('details', {
+                                style: { marginTop: '8px' },
+                                children: [makeElement('summary', { text: `${m.label}: results by lead time` })]
+                            });
+                            const t = makeElement('table', { className: 'forecast-table' });
+                            t.appendChild(makeElement('caption', { text: `${m.label}: mean absolute error by lead time (common valid days only)` }));
+                            const h = makeElement('thead');
+                            const r = makeElement('tr');
+                            for (const label of ['Lead time (days)', group.leftName, group.rightName, 'Common valid days']) {
+                                r.appendChild(makeElement('th', { text: label, attrs: { scope: 'col' } }));
+                            }
+                            h.appendChild(r);
+                            t.appendChild(h);
+                            const tb = makeElement('tbody');
+                            for (const bucket of m.byLead) {
+                                const tr = makeElement('tr');
+                                tr.appendChild(makeElement('th', { text: String(bucket.leadDays), attrs: { scope: 'row' } }));
+                                tr.appendChild(makeElement('td', { text: formatMetricDifference(bucket.left, m.unit) }));
+                                tr.appendChild(makeElement('td', { text: formatMetricDifference(bucket.right, m.unit) }));
+                                tr.appendChild(makeElement('td', { text: String(bucket.sampleCount) }));
+                                tb.appendChild(tr);
+                            }
+                            t.appendChild(tb);
+                            details.appendChild(t);
+                            groupWrap.appendChild(details);
+                        }
+                    }
+                    return groupWrap;
+                };
+
+                if (primaryGroups.length > 0) {
+                    primaryGroups.forEach(group => wrap.appendChild(buildGroup(group)));
+                } else if (context) {
+                    wrap.appendChild(makeElement('p', {
+                        text: 'No verified comparisons are available yet for this location and requested model pair. Other saved comparisons, if any, are below; no pooled label is used for them.'
+                    }));
+                } else if (summary.groups && summary.groups.length === 0) {
+                    wrap.appendChild(makeElement('p', {
+                        text: 'No comparable location and model-pair groups are available yet. Missing observations, missing predictions or shared actual sources are excluded, not turned into zero errors.'
+                    }));
                 }
-                wrap.appendChild(leadDetails);
+
+                if (otherGroups.length > 0) {
+                    const other = makeElement('details', { style: { marginTop: '16px' } });
+                    other.appendChild(makeElement('summary', {
+                        text: `Other saved location and model-pair comparisons (${otherGroups.length})`
+                    }));
+                    otherGroups.forEach(group => other.appendChild(buildGroup(group)));
+                    wrap.appendChild(other);
+                }
 
                 wrap.appendChild(makeElement('h4', { text: 'Verified days' }));
                 const recent = summary.days.slice(0, 30);
@@ -1565,7 +1613,7 @@ const UI = (() => {
                 }
                 wrap.appendChild(makeElement('p', {
                     style: { fontSize: '0.8rem', color: 'var(--subtext)' },
-                    text: 'Method: probability is not scored because the provider value is a maximum hourly probability, not a whole-day event probability. Temperature and precipitation amount use mean absolute error. These are educational comparisons, not an official forecast, warning service or decision-support tool.'
+                    text: 'Method: probability is not scored because the provider value is a maximum hourly probability, not a whole-day event probability. Temperature and precipitation amount use mean absolute error on the same valid date and lead time. Shared actual sources, fallback sources outside the requested pair, unknown provenance, missing values and incompatible units are excluded. These are educational comparisons, not an official forecast, warning service or decision-support tool.'
                 }));
 
                 container.appendChild(wrap);

@@ -78,6 +78,20 @@ test('date validation rejects impossible calendar dates', () => {
   assert.equal(V.daysBetween('nope', '2026-01-03'), null);
 });
 
+function makeDefaultProvenance(dates) {
+  const byModel = {};
+  for (const modelId of ['gem_regional', 'ecmwf_ifs025']) {
+    byModel[modelId] = {};
+    for (const date of dates) {
+      byModel[modelId][date] = {};
+      for (const key of ['tempMax', 'tempMin', 'precipAmount']) {
+        byModel[modelId][date][key] = { requestedModelId: modelId, actualSourceModelId: modelId, kind: 'native' };
+      }
+    }
+  }
+  return { schemaVersion: 1, byModel };
+}
+
 function makeData(overrides = {}) {
   const dates = overrides.dates || ['2026-01-01', '2026-01-02'];
   const daily = {
@@ -103,7 +117,7 @@ function makeData(overrides = {}) {
   return {
     timezone: overrides.timezone || 'America/Toronto',
     daily,
-    provenance: overrides.provenance
+    provenance: overrides.provenance || makeDefaultProvenance(dates)
   };
 }
 
@@ -255,4 +269,24 @@ test('extractActuals aligns by date and treats empty archive rows as missing', (
   assert.match(second.source.dataKind, /reanalysis/i);
   assert.equal(V.extractActuals(response, '2026-01-03'), null);
   assert.equal(V.extractActuals({ daily: { time: ['2026-01-01'], temperature_2m_max: [null], precipitation_sum: [null] } }, '2026-01-01'), null);
+});
+
+test('evaluateDay marks shared actual source and unknown provenance as incomparable per metric', () => {
+  const record = makeRecord();
+  record.forecasts.modelA.days[0].provenance.tempMax = { actualSourceModelId: 'gem_global', kind: 'fallback' };
+  record.forecasts.modelB.days[0].provenance.tempMax = { actualSourceModelId: 'gem_global', kind: 'native' };
+  delete record.forecasts.modelA.days[0].provenance.tempMin;
+  delete record.forecasts.modelB.days[0].provenance.tempMin;
+  const result = V.evaluateDay(record, '2026-01-01', {
+    date: '2026-01-01', tempMaxC: 0, tempMinC: 0, precipitationSumMm: 0,
+    rainSumMm: 0, snowfallSumCm: 0, source: { provider: 'synthetic fixture', dataKind: 'fixture' }
+  }, '2026-01-02T00:00:00Z');
+  assert.equal(result.metrics.tempMax.comparable, false);
+  assert.equal(result.metrics.tempMax.exclusion, 'shared-source');
+  assert.equal(result.metrics.tempMax.closer, null);
+  assert.ok(Number.isFinite(result.metrics.tempMax.errors.A));
+  assert.equal(result.metrics.tempMin.comparable, false);
+  assert.equal(result.metrics.tempMin.exclusion, 'unknown-source');
+  assert.equal(result.metrics.precipAmount.comparable, true);
+  assert.notEqual(result.metrics.precipAmount.closer, null);
 });
