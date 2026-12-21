@@ -215,7 +215,7 @@ the weather page. It exports:
   total precipitation (`precipitation_sum`, mm);
 - `summarizePeriod` with 90% day coverage per period, valid-day counts,
   explicit `unavailable` / `insufficient-coverage` / `incompatible-unit`
-  statuses, annual breakdowns and canonical units;
+  statuses, annual and seasonal breakdowns, canonical units and a 90% coverage gate;
 - `comparePeriods`, which subtracts same-model baseline from future values,
   and `summarizeChanges`, which reports model count, median, minimum and
   maximum change. It never labels this range as a confidence interval or
@@ -223,9 +223,9 @@ the weather page. It exports:
 - `CAPABILITIES`, which keeps time-period comparison true and warming levels,
   scenario selection and probabilistic likelihood false;
 - `seasonForDate`, a hemisphere-aware calendar season helper where December
-  belongs to the following season-year. Seasonal aggregate summaries are not
-  yet emitted; they need a complete boundary-month fetch and tests before
-  they are exposed.
+  belongs to the following season-year. Seasonal summaries include the
+  previous December so the first winter is complete; the request adapter
+  includes that boundary month by default.
 
 A missing model suffix in a multi-model response is not silently replaced by
 another model's unsuffixed series. Invalid/null/non-numeric values are omitted
@@ -234,11 +234,23 @@ than a partial value. `daily_units` must match the expected `°C`/`mm` input;
 incompatible units return an explicit status. The UI must show coverage,
 model count, thresholds, period and units alongside any later result.
 
-This implementation is partial: no UI, no Climate API request, no cache and no
-seasonal aggregate is added. `tests/climate_projections.test.js` covers means,
-threshold counts, sums, leap days, missingness, unit errors, model-suffix
-isolation, zero baseline, canonical deltas (2°C = 3.6°F), model range/median,
-hemisphere seasons and capability flags.
+`modules/climate_api.js` is the separate opt-in adapter. It validates
+coordinates, whole-year bounds, the seven-model allowlist and four daily
+fields; rejects unsupported warming-level/scenario modes; fixes timezone, °C
+and mm; adds the previous December for a complete first season; uses a 30
+second timeout and an external abort signal; and returns the provider's
+`x-ratelimit-cost` header when present. It does not call `fetch` unless a
+caller explicitly invokes `fetchWindow`, and no page code imports or calls it.
+The adapter has no summary cache yet and is not wired to any UI.
+
+This implementation still has no climate UI and no summary cache. No climate
+request is made on the normal weather page. `tests/climate_projections.test.js`
+covers means, threshold counts, sums, leap days, missingness, unit errors,
+model-suffix isolation, zero baseline, canonical deltas (2°C = 3.6°F), model
+range/median, seasonal boundary coverage, hemisphere seasons and capability
+flags. `tests/climate_api.test.js` covers URL construction, boundary months,
+invalid/unsupported requests, mocked success/error/abort behavior and the
+no-fetch-on-validation guarantee.
 
 ## Sources
 
