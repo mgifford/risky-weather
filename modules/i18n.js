@@ -47,6 +47,13 @@ const I18n = (() => {
             'ui.loadingLesson': 'Loading lesson...',
             'ui.historyTitle': '📜 On This Day in Climate History',
             'ui.historicalNormals': '📈 Historical Averages (Last 10 Years)',
+            'ui.moreDetails': 'More Details',
+            "location.source.shared": "Shared link location",
+            "location.source.remembered": "Remembered location",
+            "location.source.manual": "City chosen by you",
+            "location.source.device": "Your device location (you gave permission)",
+            "location.source.ip": "Approximate location from your IP address (may be inaccurate)",
+            "location.source.example": "Example location, not your location",
             'ui.ecccAlmanacTitle': 'ECCC Almanac (Daily)',
             'ui.avgHigh': 'Average High',
             'ui.avgLow': 'Average Low',
@@ -76,6 +83,8 @@ const I18n = (() => {
             'ui.viewCache': '📋 View Cache',
             'ui.shareLocation': '🔗 Share',
             'ui.toggleLanguage': '🌍 {0}',
+            'ui.toggleLanguageLabel': 'Switch language to {0}',
+            'status.languageChanged': 'Language changed to English.',
             'ui.linkCopied': 'Link copied to clipboard!',
             'ui.linkCopyFailed': 'Could not copy link. URL: {0}',
             'ui.searchCity': 'Search for a city...',
@@ -301,6 +310,13 @@ const I18n = (() => {
             'ui.loadingLesson': 'Chargement de la leçon...',
             'ui.historyTitle': '📜 Ce jour dans l\'histoire du climat',
             'ui.historicalNormals': '📈 Moyennes historiques (10 dernières années)',
+            'ui.moreDetails': 'Plus de détails',
+            "location.source.shared": "Lieu partag\u00e9",
+            "location.source.remembered": "Lieu m\u00e9moris\u00e9",
+            "location.source.manual": "Ville choisie par vous",
+            "location.source.device": "Votre position (autorisation accord\u00e9e)",
+            "location.source.ip": "Position approximative par votre adresse IP (peut \u00eatre inexacte)",
+            "location.source.example": "Lieu d\u2019exemple, pas votre lieu",
             'ui.ecccAlmanacTitle': 'Almanach ECCC (quotidien)',
             'ui.avgHigh': 'Moyenne maximale',
             'ui.avgLow': 'Moyenne minimale',
@@ -330,6 +346,8 @@ const I18n = (() => {
             'ui.viewCache': '📋 Afficher le cache',
             'ui.shareLocation': '🔗 Partager',
             'ui.toggleLanguage': '🌍 {0}',
+            'ui.toggleLanguageLabel': 'Changer la langue en {0}',
+            'status.languageChanged': 'Langue changée en français.',
             'ui.linkCopied': 'Lien copié dans le presse-papiers!',
             'ui.linkCopyFailed': 'Impossible de copier le lien. URL: {0}',
             'ui.searchCity': 'Rechercher une ville...',
@@ -530,10 +548,13 @@ const I18n = (() => {
         // Use browser language if supported, otherwise default to English
         currentLanguage = SUPPORTED_LANGUAGES.includes(browserLang) ? browserLang : DEFAULT_LANGUAGE;
         
-        // Check for saved language preference
-        const savedLang = localStorage.getItem('app_language');
-        if (savedLang && SUPPORTED_LANGUAGES.includes(savedLang)) {
-            currentLanguage = savedLang;
+        // Check for saved language preference; a blocked store must not stop
+        // this visit from using the browser language or an explicit toggle.
+        try {
+            const savedLang = localStorage.getItem('app_language');
+            if (savedLang && SUPPORTED_LANGUAGES.includes(savedLang)) currentLanguage = savedLang;
+        } catch (error) {
+            console.warn('Language preference storage is unavailable; using this visit only.');
         }
         
         console.log(`I18n initialized with language: ${currentLanguage} (browser: ${browserLang})`);
@@ -556,7 +577,11 @@ const I18n = (() => {
             return DEFAULT_LANGUAGE;
         }
         currentLanguage = lang;
-        localStorage.setItem('app_language', lang);
+        try {
+            localStorage.setItem('app_language', lang);
+        } catch (error) {
+            console.warn('Language preference could not be stored; keeping it for this visit.');
+        }
         return lang;
     }
 

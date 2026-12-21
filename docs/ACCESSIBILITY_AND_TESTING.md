@@ -35,6 +35,8 @@ equivalent, aria-hidden chart, unit switching and an axe scan. Model-selector br
 labelled model selects, unavailable and duplicate options, URL/share state,
 switch requests, cache/history updates and the default reset. A keyboard browser test opens the cache inspector with Enter, asserts the heading receives focus, keeps Tab inside the native modal, closes with Escape and the close button, restores focus to the opener and reopens successfully.
 
+The main language toggle is now visible and tested. A browser fixture switches English to French in place and checks the document lang, URL lang, visible toggle accessible name, localized unit and location-source labels, localStorage preference, reload persistence, unchanged stored history/verification data, no weather refetch and no missing-translation warnings. `tests/i18n.test.js` checks en/fr key parity and all static data-i18n keys; it also exercises blocked-storage language selection.
+
 Automation catches only a subset of accessibility issues. It does not test:
 
 - keyboard operation and logical focus order through all controls,

@@ -49,8 +49,9 @@ const App = (() => {
         document.getElementById('html-root').lang = I18n.getCurrentLanguage();
         if (typeof UI.applyTranslations === 'function') UI.applyTranslations();
 
-        // Hide language toggle until localization is ready
-        UI.updateLanguageToggle(true);
+        // Localization is now synced; expose the language control.
+        UI.updateLanguageToggle(false);
+        UI.onLanguageToggle(toggleLanguage);
         initializeShareMenu();
 
         // Manual city search works without location permission or an IP lookup.
@@ -957,21 +958,24 @@ const App = (() => {
         const currentLang = I18n.getCurrentLanguage();
         const newLang = currentLang === 'en' ? 'fr' : 'en';
         I18n.setLanguage(newLang);
-
-        UI.updateLanguageToggle();
-        UI.updateAllText();
         document.getElementById('html-root').lang = newLang;
 
-        document.querySelectorAll('[data-i18n]').forEach(el => {
-            const key = el.getAttribute('data-i18n');
-            const translated = I18n.t(key);
-            if (translated.includes('<')) el.innerHTML = translated;
-            else el.textContent = translated;
-        });
+        UI.updateLanguageToggle();
+        UI.applyTranslations();
+        UI.updateAllText();
+        if (currentSelection) {
+            UI.setLocationSource(Location.describeSource(currentSelection.source), currentSelection);
+            Storage.updateUrl(currentSelection, newLang);
+        } else {
+            Storage.updateUrl(null, null, null, newLang);
+        }
 
-        if (currentSelection) Storage.updateUrl(currentSelection, newLang);
-        else Storage.updateUrl(null, null, null, newLang);
-        location.reload();
+        // Re-render already-loaded content with translated labels. No network
+        // request, history write or score change is allowed on a language
+        // toggle.
+        rerenderForUnits();
+        if (lastRendered.forecastData) UI.setStatus(I18n.t('status.weatherLoaded'));
+        UI.announce(I18n.t('status.languageChanged'));
     }
 
     /**
