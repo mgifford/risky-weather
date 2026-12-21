@@ -93,6 +93,14 @@
                 <div class="location-badge" id="location-display" style="font-size: 0.85rem; padding: 6px 10px; border-radius: 4px; background: color-mix(in srgb, var(--card) 50%, transparent); border: 1px solid var(--border-color, #e0e0e0); text-align: right; flex: 0 1 auto; word-break: break-word;">—</div>
             </div>
             <p id="location-source" style="font-size: 0.8rem; color: var(--subtext); margin: 6px 0 0 0;"></p>
+            <div style="margin-top:8px;">
+                <label for="unit-system-select" style="font-size:0.85rem; font-weight:500;" data-i18n="ui.unitsLabel">Measurement units</label>
+                <select id="unit-system-select" style="margin-left:6px; min-height:44px; max-width:100%;">
+                    <option value="auto" data-i18n="ui.unitsAuto">Automatic (from the selected location)</option>
+                    <option value="metric" data-i18n="ui.unitsMetric">Metric (°C, km/h, mm, cm)</option>
+                    <option value="us" data-i18n="ui.unitsUS">US customary (°F, mph, in)</option>
+                </select>
+            </div>
             <div id="location-actions" style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">
                 <button id="use-device-location-btn" class="secondary-btn" type="button" data-i18n="ui.useDeviceLocation">Use my device location</button>
                 <button id="use-approx-location-btn" class="secondary-btn" type="button" data-i18n="ui.useApproxLocation">Approximate from my IP address</button>
@@ -215,7 +223,7 @@
                 </a>
             </div>
             <table class="forecast-table">
-                <caption>Seven-day model comparison. The percentage is the maximum hourly precipitation probability for that local day, not a whole-day chance of precipitation. Temperatures are in °C; precipitation amounts in mm; snowfall in cm.</caption>
+                <caption id="seven-day-caption">Seven-day model comparison. The percentage is the maximum hourly precipitation probability for that local day, not a whole-day chance of precipitation. Temperatures are in °C; precipitation amounts in mm; snowfall in cm.</caption>
                 <thead>
                     <tr>
                         <th class="col-day" scope="col">Day</th>
@@ -250,7 +258,7 @@
                 <details style="margin-top: 12px; font-size: 0.85rem;">
                     <summary style="cursor: pointer; font-weight: 600;">What does the precipitation percentage mean?</summary>
                     <p>The percentage is Open-Meteo's <code>precipitation_probability_max</code>: the highest hourly precipitation probability reported for that local day. Open-Meteo defines an hourly precipitation probability as the probability of more than 0.1&nbsp;mm of precipitation in the preceding hour, estimated from an ensemble of simulations. The daily value is the maximum of those hourly values. It is <strong>not</strong> the probability that precipitation occurs at some point during the day, and it is not used for scoring.</p>
-                    <p>If hourly forecasts of that same event were well calibrated, a 39% value would mean that about 39 of 100 comparable forecasts were followed by the event. That applies to repeated forecasts of the same kind, not as a guarantee for this day. Temperature is reported in °C, precipitation amount in mm, and snowfall in cm; they are different quantities and errors are never combined into an overall winner.</p>
+                    <p>If hourly forecasts of that same event were well calibrated, a 39% value would mean that about 39 of 100 comparable forecasts were followed by the event. That applies to repeated forecasts of the same kind, not as a guarantee for this day. Temperature is reported in your chosen unit (°C or °F), precipitation amount in mm or inches, and snowfall in cm or inches; they are different quantities and errors are never combined into an overall winner. The underlying data, scoring and thresholds stay in °C, mm and cm.</p>
                     <p><a href="https://open-meteo.com/en/docs" target="_blank" rel="noopener noreferrer">Open-Meteo forecast documentation</a> (accessed 20 December 2026).</p>
                 </details>
             </div>
@@ -265,7 +273,7 @@
                     <div style="margin-top: 12px;">
                         <p style="margin: 0;" data-i18n="ui.uncertaintyDescription">These labels describe the spread between two model outputs for the same day. They are not a confidence score, a probability, or a guarantee of accuracy. Missing data is shown as not comparable. Agreement does not guarantee accuracy: models can share inputs, assumptions and errors.</p>
                         <p style="margin: 8px 0 0 0; font-size: 0.85rem; color: var(--subtext);">
-                            • <strong>Temperature difference above 5°C:</strong> large spread between the two maximum-temperature outputs<br>
+                            • <strong>Temperature difference above 5°C (9°F):</strong> large spread between the two maximum-temperature outputs<br>
                             • <strong>Maximum hourly precipitation probability difference above 30 percentage points:</strong> large spread in that probability<br>
                             • <strong>Small differences:</strong> agreement between these model outputs — not a guarantee of accuracy<br>
                             • <strong>Missing data:</strong> not comparable, not low uncertainty
@@ -380,6 +388,7 @@
     <script src="modules/i18n.js"></script>
     <script src="modules/verification.js"></script>
     <script src="modules/location.js"></script>
+    <script src="modules/units.js"></script>
     <script src="modules/storage.js"></script>
     <script src="modules/calculations.js"></script>
     <script src="modules/api.js"></script>

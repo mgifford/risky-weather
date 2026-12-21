@@ -14,6 +14,7 @@ Reviewed 2026-12-21 after Phase 0 and the Phase 1 reliability changes.
 - [docs/PRIVACY_AND_DATA.md](PRIVACY_AND_DATA.md): location precedence, recipients, storage and controls.
 - [docs/ACCESSIBILITY_AND_TESTING.md](ACCESSIBILITY_AND_TESTING.md): test commands and manual checks still needed.
 - [docs/LICENSE_DECISION.md](LICENSE_DECISION.md): licence gap and pending maintainer decision.
+- [docs/UNITS.md](UNITS.md): display-unit preference, conversion rules and test coverage.
 
 ## Historical, retained for provenance
 

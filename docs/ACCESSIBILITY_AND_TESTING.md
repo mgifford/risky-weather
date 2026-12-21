@@ -23,7 +23,10 @@ no automatic IP/device lookup followed by manual city search. The suite also
 runs axe against the mocked rendered page (WCAG 2.2 A/AA, serious and critical
 findings), exercises the visible stale-cache label after a failed refresh, and
 checks real service-worker registration at the subpath plus an offline reload
-with an unrelated cache preserved.
+with an unrelated cache preserved. Unit-preference browser tests cover automatic
+US-country detection, explicit override persistence, a no-refetch assertion and
+unchanged history/verification storage; `tests/units.test.js` covers the
+conversion formulas and zero/negative/missing/delta cases.
 
 Automation catches only a subset of accessibility issues. It does not test:
 

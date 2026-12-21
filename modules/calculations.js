@@ -7,6 +7,7 @@ const Calculations = (() => {
     return {
         // Format temperature value
         formatTemp(value) {
+            if (typeof Units !== 'undefined') return Units.formatTemp(value);
             return value !== null ? Math.round(value) + '°' : '--';
         },
 
@@ -33,8 +34,8 @@ const Calculations = (() => {
                 probTxt = `<span class="rain-pill ${pillClass}">${probability}%</span>`;
             }
 
-            const highTxt = tempMax !== null ? Math.round(tempMax) + '°' : '--';
-            const lowTxt = tempMin !== null ? Math.round(tempMin) + '°' : '--';
+            const highTxt = tempMax !== null ? this.formatTemp(tempMax) : '--';
+            const lowTxt = tempMin !== null ? this.formatTemp(tempMin) : '--';
             const tempTxt = `<span class="temp-val">${highTxt}/${lowTxt}</span>`;
             return `${probTxt} ${tempTxt}`;
         },
@@ -114,6 +115,7 @@ const Calculations = (() => {
 
         // Convert temperature delta to tooltip text
         getStripeTooltip(year, delta) {
+            if (typeof Units !== 'undefined') return `${year}: ${Units.formatSignedTempDelta(delta, 1)}`;
             return `${year}: ${delta > 0 ? '+' : ''}${delta.toFixed(1)}°C`;
         },
 
@@ -173,14 +175,17 @@ const Calculations = (() => {
             const modelA = context.modelAName || 'Model A';
             const modelB = context.modelBName || 'Model B';
             const horizon = context.horizon ? ` for ${context.horizon}` : '';
+            const tempDiffText = typeof Units !== 'undefined'
+                ? Units.formatTempDelta(tempDiff, 1)
+                : `${tempDiff.toFixed(1)}°C`;
             const parts = [];
 
             if (tempDiff === null) {
                 parts.push(`Maximum temperature comparison${horizon} is unavailable because at least one model value is missing.`);
             } else if (tempDiff > 5) {
-                parts.push(`The maximum temperature outputs of ${modelA} and ${modelB} differ by ${tempDiff.toFixed(1)}°C${horizon}. That is a large spread between two model outputs, not a probability or a confidence rating.`);
+                parts.push(`The maximum temperature outputs of ${modelA} and ${modelB} differ by ${tempDiffText}${horizon}. That is a large spread between two model outputs, not a probability or a confidence rating.`);
             } else if (tempDiff > 2) {
-                parts.push(`The maximum temperature outputs of ${modelA} and ${modelB} differ by ${tempDiff.toFixed(1)}°C${horizon}. That is a moderate spread between two model outputs, not a confidence rating.`);
+                parts.push(`The maximum temperature outputs of ${modelA} and ${modelB} differ by ${tempDiffText}${horizon}. That is a moderate spread between two model outputs, not a confidence rating.`);
             }
 
             if (rainDiff === null) {
@@ -252,6 +257,7 @@ const Calculations = (() => {
         formatSnow(value) {
             if (value === null || value === 0) return null;
             if (value < 0.1) return null;
+            if (typeof Units !== 'undefined') return Units.formatSnow(value, Units.isUS() ? 2 : 1);
             return `${value.toFixed(1)}cm`;
         },
 
@@ -259,9 +265,14 @@ const Calculations = (() => {
         formatWind(speed, gusts = null) {
             if (speed === null) return null;
             if (speed < 5) return null; // Don't show calm winds
-            const speedText = `${Math.round(speed)} km/h`;
+            const speedText = typeof Units !== 'undefined'
+                ? Units.formatSpeed(speed)
+                : `${Math.round(speed)} km/h`;
             if (gusts && gusts > speed + 10) {
-                return `${speedText} (gusts ${Math.round(gusts)})`;
+                const gustText = typeof Units !== 'undefined'
+                    ? Units.formatSpeed(gusts)
+                    : `${Math.round(gusts)} km/h`;
+                return `${speedText} (gusts ${gustText})`;
             }
             return speedText;
         },
@@ -273,18 +284,23 @@ const Calculations = (() => {
         getExtremeWeatherBadge(tempMax, tempMin, windSpeed, gusts, snow) {
             const warnings = [];
             
+            const u = typeof Units !== 'undefined' ? Units : null;
+            const temperatureText = value => u ? u.formatTemp(value) : `${value}°C`;
+            const speedText = value => u ? u.formatSpeed(value) : `${value} km/h`;
+            const snowText = value => u ? u.formatSnow(value, 1) : `${value} cm`;
+
             const tempWarning = this.isExtremeTemp(tempMax, tempMin);
-            if (tempWarning === 'extreme-heat') warnings.push('Illustrative heat flag: max ≥40°C');
-            else if (tempWarning === 'high-heat') warnings.push('Illustrative heat flag: max ≥35°C');
-            else if (tempWarning === 'extreme-cold') warnings.push('Illustrative cold flag: min ≤−30°C');
-            else if (tempWarning === 'high-cold') warnings.push('Illustrative cold flag: min ≤−20°C');
+            if (tempWarning === 'extreme-heat') warnings.push('Illustrative heat flag: max ≥' + temperatureText(40));
+            else if (tempWarning === 'high-heat') warnings.push('Illustrative heat flag: max ≥' + temperatureText(35));
+            else if (tempWarning === 'extreme-cold') warnings.push('Illustrative cold flag: min ≤' + temperatureText(-30));
+            else if (tempWarning === 'high-cold') warnings.push('Illustrative cold flag: min ≤' + temperatureText(-20));
             
             const windWarning = this.isExtremeWind(windSpeed, gusts);
-            if (windWarning === 'dangerous') warnings.push('Illustrative wind flag: gusts ≥75 km/h');
-            else if (windWarning === 'high') warnings.push('Illustrative wind flag: gusts ≥50 km/h');
+            if (windWarning === 'dangerous') warnings.push('Illustrative wind flag: gusts ≥' + speedText(75));
+            else if (windWarning === 'high') warnings.push('Illustrative wind flag: gusts ≥' + speedText(50));
             
-            if (snow !== null && snow >= 25) warnings.push('Illustrative snow flag: ≥25 cm');
-            else if (snow !== null && snow >= 10) warnings.push('Illustrative snow flag: ≥10 cm');
+            if (snow !== null && snow >= 25) warnings.push('Illustrative snow flag: ≥' + snowText(25));
+            else if (snow !== null && snow >= 10) warnings.push('Illustrative snow flag: ≥' + snowText(10));
             
             return warnings.length > 0 ? warnings.join(' • ') : null;
         }
