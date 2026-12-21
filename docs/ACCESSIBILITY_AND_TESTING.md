@@ -37,7 +37,7 @@ switch requests, cache/history updates and the default reset. A keyboard browser
 
 The main language toggle is now visible and tested. A browser fixture switches English to French in place and checks the document lang, URL lang, visible toggle accessible name, localized unit and location-source labels, localStorage preference, reload persistence, unchanged stored history/verification data, no weather refetch and no missing-translation warnings. `tests/i18n.test.js` checks en/fr key parity and all static data-i18n keys; it also exercises blocked-storage language selection.
 
-A further projection-page language fixture checks the in-place French result translation, URL/lang preference, no climate refetch and sharing of `app_language` with the main weather page. The battle-history panel is still hard-coded English; dynamic localization there remains an open #13 item.
+A further projection-page language fixture checks the in-place French result translation, URL/lang preference, no climate refetch and sharing of `app_language` with the main weather page. The battle-history summary panel is now localized (title, intro, counts, table headings, lead-detail summary, method, empty and error states). Per-day verification-detail copy, forecast-table source notes and cache-inspector copy remain English; those are still open #13 localization items.
 
 A reset-confirmation browser fixture records the native confirm dialog: cancelling preserves location/history and focus on the reset button; accepting clears app-owned data and URL location parameters while retaining theme and language preferences.
 
