@@ -5,6 +5,7 @@
 
 const UI = (() => {
     let lastBattleHistoryContext = null;
+    let cacheDialogOpener = null;
     const ELEMENTS = {
         location: document.getElementById('location-display'),
         locationSource: document.getElementById('location-source'),
@@ -823,7 +824,7 @@ const UI = (() => {
         /**
          * Show cache inspector modal
          */
-        showCacheInspector() {
+        showCacheInspector(opener = document.activeElement) {
             const modal = document.getElementById('cache-modal');
             const content = document.getElementById('cache-content');
             if (!modal || !content) return;
@@ -968,7 +969,16 @@ const UI = (() => {
                 }
             });
             content.appendChild(pre);
-            modal.style.display = 'block';
+            if (!modal.open) cacheDialogOpener = opener && typeof opener.focus === 'function' ? opener : document.activeElement;
+            if (typeof modal.showModal === 'function' && !modal.open) {
+                modal.showModal();
+                const heading = document.getElementById('cache-modal-title');
+                if (heading) heading.focus();
+            } else if (!modal.open) {
+                modal.setAttribute('open', '');
+                const heading = document.getElementById('cache-modal-title');
+                if (heading) heading.focus();
+            }
         },
 
         /** Clear the latest-verification example after history is erased. */
@@ -983,7 +993,14 @@ const UI = (() => {
          */
         hideCacheInspector() {
             const modal = document.getElementById('cache-modal');
-            modal.style.display = 'none';
+            if (!modal) return;
+            if (typeof modal.close === 'function' && modal.open) {
+                modal.close();
+            } else if (modal.hasAttribute('open')) {
+                modal.removeAttribute('open');
+                if (cacheDialogOpener && cacheDialogOpener.isConnected) cacheDialogOpener.focus();
+                cacheDialogOpener = null;
+            }
         },
 
         /**
@@ -996,7 +1013,7 @@ const UI = (() => {
             
             if (viewBtn) {
                 viewBtn.addEventListener('click', () => {
-                    this.showCacheInspector();
+                    this.showCacheInspector(viewBtn);
                     if (callback) callback();
                 });
             }
@@ -1005,11 +1022,37 @@ const UI = (() => {
                 closeBtn.addEventListener('click', () => this.hideCacheInspector());
             }
             
-            // Close when clicking outside modal
+            // Native showModal() makes the rest of the document inert and
+            // supplies Escape + focus containment. Restore focus explicitly
+            // after either a close-button click or native Escape/cancel close.
             if (modal) {
+                modal.addEventListener('close', () => {
+                    const opener = cacheDialogOpener;
+                    cacheDialogOpener = null;
+                    if (opener && opener.isConnected) opener.focus();
+                    else if (viewBtn && viewBtn.isConnected) viewBtn.focus();
+                });
                 modal.addEventListener('click', (e) => {
-                    if (e.target === modal) {
-                        this.hideCacheInspector();
+                    if (e.target === modal) this.hideCacheInspector();
+                });
+                modal.addEventListener('keydown', (e) => {
+                    if (e.key !== 'Tab' || !modal.open) return;
+                    const focusable = Array.from(modal.querySelectorAll(
+                        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+                    )).filter(element => element.getClientRects().length > 0);
+                    if (!focusable.length) { e.preventDefault(); return; }
+                    const first = focusable[0];
+                    const last = focusable[focusable.length - 1];
+                    const active = document.activeElement;
+                    if (!focusable.includes(active)) {
+                        e.preventDefault();
+                        (e.shiftKey ? last : first).focus();
+                    } else if (e.shiftKey && active === first) {
+                        e.preventDefault();
+                        last.focus();
+                    } else if (!e.shiftKey && active === last) {
+                        e.preventDefault();
+                        first.focus();
                     }
                 });
             }

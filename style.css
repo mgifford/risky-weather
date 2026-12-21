@@ -741,3 +741,5 @@ body { padding-bottom: 28px; }
     .card, .forecast-table th, .forecast-table td { border: 1px solid CanvasText; }
     .rain-pill, .uncertainty-badge { forced-color-adjust: auto; }
 }
+
+#cache-modal::backdrop { background: rgba(0,0,0,0.5); }
