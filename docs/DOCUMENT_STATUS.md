@@ -15,6 +15,7 @@ Reviewed 2026-12-21 after Phase 0 and the Phase 1 reliability changes.
 - [docs/ACCESSIBILITY_AND_TESTING.md](ACCESSIBILITY_AND_TESTING.md): test commands and manual checks still needed.
 - [docs/LICENSE_DECISION.md](LICENSE_DECISION.md): licence gap and pending maintainer decision.
 - [docs/UNITS.md](UNITS.md): display-unit preference, conversion rules and test coverage.
+- [design-tokens.md](../design-tokens.md): token roles, measured contrast, theme preference and media queries (partial 2A foundation).
 
 ## Historical, retained for provenance
 
@@ -37,6 +38,5 @@ current contracts. Each has a status banner.
 - `REFACTORING_COMPLETE.md`
 - `SUMMARY.md`
 - `inline-color-patch-plan.md`
-- `design-tokens.md`
 - `00_START_HERE.md`
 - `DEVELOPMENT.md` (useful examples, but verify commands and module names against current code)

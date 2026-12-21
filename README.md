@@ -26,6 +26,9 @@ There is no build step, server application, account or API key.
 - A persisted measurement-unit preference (Automatic, Metric or US customary)
   with display-only conversions; canonical data and scoring stay in SI units.
   See [docs/UNITS.md](docs/UNITS.md).
+- A persisted System / Light / Dark theme preference, implemented in the theme
+  controls and documented in [design-tokens.md](design-tokens.md) with measured
+  contrast pairs, focus tokens and preferred-contrast/reduced-motion support.
 - Model spread in °C or °F and percentage points, labelled as spread rather than a
   confidence or probability.
 - Maximum hourly precipitation probability from Open-Meteo, explained as the

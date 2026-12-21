@@ -1,0 +1,64 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const css = fs.readFileSync(path.resolve(__dirname, '..', 'style.css'), 'utf8');
+
+function hexLuminance(hex) {
+  const channels = [1, 3, 5].map(index => parseInt(hex.slice(index, index + 2), 16) / 255)
+    .map(value => value <= 0.03928 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4));
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function contrast(a, b) {
+  const x = hexLuminance(a);
+  const y = hexLuminance(b);
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+function tokenBlock(selector) {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = css.match(new RegExp(escaped + '\\s*\\{([^}]*)\\}'));
+  assert.ok(match, `missing token block: ${selector}`);
+  const tokens = {};
+  for (const line of match[1].split('\n')) {
+    const declaration = line.match(/^\s*--([\w-]+):\s*(#[0-9a-fA-F]{6})\s*;/);
+    if (declaration) tokens[declaration[1]] = declaration[2];
+  }
+  return tokens;
+}
+
+test('light and dark text tokens meet AA contrast on both surfaces', () => {
+  for (const [name, selector] of [['light', ':root'], ['dark', 'html[data-theme="dark"], body.dark-theme']]) {
+    const tokens = tokenBlock(selector);
+    for (const foreground of ['text', 'subtext', 'highlight', 'accent']) {
+      for (const background of ['bg', 'card']) {
+        const value = contrast(tokens[foreground], tokens[background]);
+        assert.ok(value >= 4.5, `${name}: --${foreground} on --${background} is ${value.toFixed(2)}`);
+      }
+    }
+    for (const background of ['bg', 'card']) {
+      const value = contrast(tokens['focus-ring'], tokens[background]);
+      assert.ok(value >= 3, `${name}: focus ring on --${background} is ${value.toFixed(2)}`);
+    }
+  }
+});
+
+test('control surfaces and borders have usable contrast in both themes', () => {
+  for (const [name, selector] of [['light', ':root'], ['dark', 'html[data-theme="dark"], body.dark-theme']]) {
+    const tokens = tokenBlock(selector);
+    assert.ok(contrast(tokens.text, tokens['control-bg']) >= 4.5, `${name}: control text`);
+    assert.ok(contrast(tokens['control-border'], tokens['bg']) >= 3, `${name}: control border on page`);
+  }
+});
+
+test('contrast, reduced motion and forced-colors preference rules are present', () => {
+  assert.match(css, /@media\s*\(prefers-contrast:\s*more\)/);
+  assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
+  assert.match(css, /@media\s*\(forced-colors:\s*active\)/);
+  assert.match(css, /--focus-ring:/);
+  assert.match(css, /color-scheme:\s*dark/);
+});

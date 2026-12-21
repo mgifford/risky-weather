@@ -768,3 +768,48 @@ test('unit preference: automatic uses the selected US country metadata', async t
   assert.match(text.source, /Shared link location/);
   assert.match(text.today, /°F/);
 });
+
+test('theme: System is the default, explicit Light/Dark persists, and system colour changes are followed', async t => {
+  const { server, port } = await startStaticServer();
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); server.close(); });
+  const context = await browser.newContext({ serviceWorkers: 'block', colorScheme: 'dark' });
+  const page = await context.newPage();
+  await installRoutes(page);
+  await page.goto(`http://127.0.0.1:${port}${PREFIX}?lat=51.5074&lon=-0.1278&blocks=education`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+
+  const read = () => page.evaluate(() => ({
+    theme: document.documentElement.getAttribute('data-theme'),
+    stored: localStorage.getItem('preferred-theme'),
+    light: document.getElementById('btn-light').getAttribute('aria-pressed'),
+    dark: document.getElementById('btn-dark').getAttribute('aria-pressed'),
+    system: document.getElementById('btn-system').getAttribute('aria-pressed')
+  }));
+  const initial = await read();
+  assert.equal(initial.theme, 'dark');
+  assert.equal(initial.stored, null);
+  assert.equal(initial.system, 'true');
+  assert.equal(initial.light, 'false');
+  assert.equal(initial.dark, 'false');
+
+  await page.click('#btn-light');
+  const light = await read();
+  assert.equal(light.theme, null);
+  assert.equal(light.stored, 'light');
+  assert.equal(light.light, 'true');
+  assert.equal(light.system, 'false');
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+  assert.equal((await read()).theme, null, 'an explicit light choice overrides a dark system setting');
+
+  await page.click('#btn-system');
+  assert.equal((await read()).theme, 'dark', 'System applies the current dark media preference');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.waitForFunction(() => document.documentElement.getAttribute('data-theme') === null, null, { timeout: 5000 });
+  assert.equal((await read()).theme, null);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.waitForFunction(() => document.documentElement.getAttribute('data-theme') === 'dark', null, { timeout: 5000 });
+  assert.equal((await read()).system, 'true');
+});
