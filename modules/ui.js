@@ -83,13 +83,13 @@ const UI = (() => {
     }
 
     function formatMetricValue(value, unit = null, digits = 1) {
-        if (!Number.isFinite(value)) return 'Not scored';
+        if (!Number.isFinite(value)) return I18n.t('battle.notScored');
         if (unit && typeof Units !== 'undefined') return Units.formatMetricValue(value, unit, digits);
         return value.toFixed(digits);
     }
 
     function formatMetricDifference(value, unit, digits = 1) {
-        if (!Number.isFinite(value)) return 'Not scored';
+        if (!Number.isFinite(value)) return I18n.t('battle.notScored');
         if (unit && typeof Units !== 'undefined') return Units.formatMetricDifference(value, unit, digits);
         return value.toFixed(digits);
     }
@@ -105,13 +105,13 @@ const UI = (() => {
     function buildVerificationDayDetails(result) {
         const wrap = makeElement('div', { className: 'verification-day' });
         const leadText = Number.isFinite(result.leadDays)
-            ? `Lead time: ${result.leadDays} day${result.leadDays === 1 ? '' : 's'}.`
-            : 'Lead time: not available.';
+            ? I18n.t('verification.leadTime', result.leadDays)
+            : I18n.t('verification.leadTimeUnavailable');
         wrap.appendChild(makeElement('p', {
-            text: `Forecast saved ${result.savedDate}; collected ${result.collectedAt || 'unknown'}. ${leadText}`
+            text: I18n.t('verification.savedCollected', result.savedDate, result.collectedAt || I18n.t('verification.unknownTimeValue'), leadText)
         }));
         wrap.appendChild(makeElement('p', {
-            text: `Model A: ${result.models.A.name} (${result.models.A.id}). Model B: ${result.models.B.name} (${result.models.B.id}).`
+            text: I18n.t('verification.modelLine', result.models.A.name, result.models.A.id, result.models.B.name, result.models.B.id)
         }));
         for (const slot of ['A', 'B']) {
             const entries = result.models[slot].provenance || {};
@@ -120,31 +120,31 @@ const UI = (() => {
             for (const [field, entry] of Object.entries(entries)) {
                 if (!entry || typeof entry !== 'object') continue;
                 const isFallback = entry.kind === 'fallback' || (entry.kind === 'provider-derived' && entry.fallbackModelId);
-                if (isFallback) fallback.push(`${field} from ${entry.actualSourceModelId || entry.fallbackModelId || 'unknown source'}`);
+                if (isFallback) fallback.push(I18n.t('verification.fieldFromSource', field, entry.actualSourceModelId || entry.fallbackModelId || I18n.t('verification.unknownSource')));
                 else if (entry.kind === 'unknown') unknown.push(field);
             }
             if (fallback.length || unknown.length) {
                 const parts = [];
-                if (fallback.length) parts.push(`Fallback source: ${fallback.join(', ')}.`);
-                if (unknown.length) parts.push(`Source unknown for ${unknown.join(', ')}.`);
+                if (fallback.length) parts.push(I18n.t('verification.fallbackSource', fallback.join(', ')));
+                if (unknown.length) parts.push(I18n.t('verification.sourceUnknownFor', unknown.join(', ')));
                 wrap.appendChild(makeElement('p', { text: `${result.models[slot].name}: ${parts.join(' ')}` }));
             }
         }
 
         const table = makeElement('table', { className: 'forecast-table' });
         table.appendChild(makeElement('caption', {
-            text: `Verified forecast for ${result.date}: forecasts, observation and absolute error by metric`
+            text: I18n.t('verification.caption', result.date)
         }));
         const thead = makeElement('thead');
         const headerRow = makeElement('tr');
         for (const [label, scope] of [
-            ['Measure', 'col'],
-            ['Observed', 'col'],
-            [`${result.models.A.name} forecast`, 'col'],
-            [`${result.models.A.name} error`, 'col'],
-            [`${result.models.B.name} forecast`, 'col'],
-            [`${result.models.B.name} error`, 'col'],
-            ['Smaller absolute error', 'col']
+            [I18n.t('verification.measure'), 'col'],
+            [I18n.t('verification.observed'), 'col'],
+            [I18n.t('verification.forecastColumn', result.models.A.name), 'col'],
+            [I18n.t('verification.errorColumn', result.models.A.name), 'col'],
+            [I18n.t('verification.forecastColumn', result.models.B.name), 'col'],
+            [I18n.t('verification.errorColumn', result.models.B.name), 'col'],
+            [I18n.t('verification.smallerError'), 'col']
         ]) {
             headerRow.appendChild(makeElement('th', { text: label, attrs: { scope } }));
         }
@@ -157,7 +157,7 @@ const UI = (() => {
             if (!metric) continue;
             const row = makeElement('tr');
             row.appendChild(makeElement('th', {
-                text: `${metric.label} (${displayMetricUnit(metric.unit)})`,
+                text: `${I18n.t(`verification.metric.${key}`)} (${displayMetricUnit(metric.unit)})`,
                 attrs: { scope: 'row' }
             }));
             row.appendChild(makeElement('td', { text: formatMetricValue(metric.actual, metric.unit) }));
@@ -165,10 +165,10 @@ const UI = (() => {
             row.appendChild(makeElement('td', { text: formatMetricDifference(metric.errors.A, metric.unit) }));
             row.appendChild(makeElement('td', { text: formatMetricValue(metric.predictions.B, metric.unit) }));
             row.appendChild(makeElement('td', { text: formatMetricDifference(metric.errors.B, metric.unit) }));
-            let closerText = 'Not compared';
+            let closerText = I18n.t('verification.notCompared');
             if (metric.closer === 'A') closerText = result.models.A.name;
             else if (metric.closer === 'B') closerText = result.models.B.name;
-            else if (metric.closer === 'tie') closerText = 'Equal error';
+            else if (metric.closer === 'tie') closerText = I18n.t('verification.equalError');
             row.appendChild(makeElement('td', { text: closerText }));
             tbody.appendChild(row);
         }
@@ -176,23 +176,26 @@ const UI = (() => {
         wrap.appendChild(table);
 
         wrap.appendChild(makeElement('p', {
-            text: `Errors are absolute differences in the displayed metric unit (temperature in ${displayMetricUnit('°C')}, precipitation amount in ${displayMetricUnit('mm')}). “Not scored” means a prediction or observation was missing or invalid — it is not zero error. Only days with a valid value for both models are compared; a missing value is never treated as a loss.`
+            text: I18n.t('verification.errorsExplanation', displayMetricUnit('°C'), displayMetricUnit('mm'))
         }));
 
-        const probA = Number.isFinite(result.probability?.A) ? `${result.probability.A}%` : 'not available';
-        const probB = Number.isFinite(result.probability?.B) ? `${result.probability.B}%` : 'not available';
+        const probA = Number.isFinite(result.probability?.A) ? `${result.probability.A}%` : I18n.t('verification.notAvailable');
+        const probB = Number.isFinite(result.probability?.B) ? `${result.probability.B}%` : I18n.t('verification.notAvailable');
         wrap.appendChild(makeElement('p', {
-            text: `Precipitation probability (maximum hourly value for the day, not a whole-day probability): ${result.models.A.name} ${probA}; ${result.models.B.name} ${probB}. Not scored. ${result.probability?.semantics || ''}`
+            text: I18n.t('verification.probabilityNote', result.models.A.name, probA, result.models.B.name, probB, result.probability?.semantics === 'The provider field is a maximum hourly probability, not a probability for a defined whole-day event. Label it as such and do not Brier-score it.' ? I18n.t('verification.probabilitySemanticsReason') : (result.probability?.semantics || ''))
         }));
 
         const source = result.observation?.source;
         if (source) {
+            const dataKind = source.dataKind === 'reanalysis / modelled historical data, not a direct station observation'
+                ? I18n.t('verification.dataKindReanalysis')
+                : (source.dataKind || I18n.t('verification.historicalData'));
             wrap.appendChild(makeElement('p', {
-                text: `Observation source: ${source.provider || 'Unknown source'} — ${source.dataKind || 'historical data'}. Retrieved ${source.fetchedAt || 'at an unknown time'}. This is an estimate, not a direct station observation.`
+                text: I18n.t('verification.observationSource', source.provider || I18n.t('verification.unknownSource'), dataKind, source.fetchedAt || I18n.t('verification.unknownTimeValue'))
             }));
         }
         wrap.appendChild(makeElement('p', {
-            text: 'A single comparison is an example. It does not show overall model superiority or calibration.'
+            text: I18n.t('verification.singleComparison')
         }));
         return wrap;
     }
