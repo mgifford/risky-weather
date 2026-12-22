@@ -1105,6 +1105,17 @@ test('provenance UI: GEM fallback is shown in the correct model column in both m
     assert.equal(regional.days[1].provenance.tempMax.kind, 'fallback');
     assert.equal(otherModel.days[1].provenance.tempMax.actualSourceModelId, otherModel.id);
   }
+
+  await page.click('#language-toggle-btn');
+  await page.waitForFunction(() => document.documentElement.lang === 'fr');
+  const frenchTarget = page.locator('#forecast-list tr').nth(1).locator('td').nth(2);
+  await page.waitForFunction(() => {
+    const cell = document.querySelector('#forecast-list tr:nth-child(2) td:nth-child(3)');
+    return Boolean(cell && cell.textContent.includes('Source de repli GEM Global pour température maximale'));
+  });
+  assert.match(await frenchTarget.textContent(), /Source de repli GEM Global pour température maximale/);
+  assert.match(await page.textContent('#seven-day-caption'), /Comparaison des modèles sur sept jours/);
+  assert.match(await page.textContent('#seven-day-caption'), /données collectées/i);
 });
 
 test('cache inspector is a keyboard modal: focus enters, Tab stays inside, Escape and close restore the opener', async t => {

@@ -497,9 +497,10 @@ const UI = (() => {
             const caption = document.getElementById('seven-day-caption');
             if (caption && typeof Units !== 'undefined') {
                 const collectedAt = provenance && provenance.collectedAt ? new Date(provenance.collectedAt) : null;
+                const locale = I18n.getCurrentLanguage() === 'fr' ? 'fr-CA' : 'en-CA';
                 const collectedText = collectedAt && Number.isFinite(collectedAt.getTime())
-                    ? ` Data collected ${collectedAt.toLocaleString()}.` : '';
-                caption.textContent = `Seven-day model comparison. The percentage is the maximum hourly precipitation probability for that local day, not a whole-day chance of precipitation; that probability is provider-derived from ensemble members, not a deterministic model value. Temperatures are in ${Units.label('temperature')}; precipitation amounts in ${Units.label('precip')}; snowfall in ${Units.label('snow')}.${collectedText}`;
+                    ? I18n.t('provenance.collected', collectedAt.toLocaleString(locale)) : '';
+                caption.textContent = I18n.t('provenance.sevenDayCaption', Units.label('temperature'), Units.label('precip'), Units.label('snow'), collectedText);
             }
             const nameA = (ELEMENTS.labelA && ELEMENTS.labelA.textContent.trim()) || modelA;
             const nameB = (ELEMENTS.labelB && ELEMENTS.labelB.textContent.trim()) || modelB;
@@ -508,12 +509,14 @@ const UI = (() => {
             if (!container) return;
             container.textContent = '';
 
-            const fieldLabels = {
-                tempMax: 'max temperature', tempMin: 'min temperature',
-                precipProbabilityMax: 'hourly precipitation probability',
-                precipAmount: 'precipitation amount', snowAmount: 'snowfall',
-                windSpeedMax: 'wind speed', windGustsMax: 'wind gusts', weatherCode: 'weather code'
+            const fieldLabelKeys = {
+                tempMax: 'provenance.field.tempMax', tempMin: 'provenance.field.tempMin',
+                precipProbabilityMax: 'provenance.field.precipProbabilityMax',
+                precipAmount: 'provenance.field.precipAmount', snowAmount: 'provenance.field.snowAmount',
+                windSpeedMax: 'provenance.field.windSpeedMax', windGustsMax: 'provenance.field.windGustsMax',
+                weatherCode: 'provenance.field.weatherCode'
             };
+            const fieldLabel = field => fieldLabelKeys[field] ? I18n.t(fieldLabelKeys[field]) : field;
             const numberOrNull = value =>
                 (typeof value === 'number' && Number.isFinite(value)) ? value : null;
 
@@ -604,19 +607,19 @@ const UI = (() => {
                         if (!entry || typeof entry !== 'object') continue;
                         const isFallback = entry.kind === 'fallback' || (entry.kind === 'provider-derived' && entry.fallbackModelId);
                         if (isFallback) {
-                            fallback.push(fieldLabels[field] || field);
+                            fallback.push(fieldLabel(field));
                             if (entry.actualSourceModelId) sourceIds.add(entry.actualSourceModelId);
                             else if (entry.fallbackModelId) sourceIds.add(entry.fallbackModelId);
                         } else if (entry.kind === 'unknown') {
-                            unknown.push(fieldLabels[field] || field);
+                            unknown.push(fieldLabel(field));
                         }
                     }
                     const parts = [];
                     if (fallback.length) {
                         const source = Array.from(sourceIds).map(id => typeof ModelRegistry !== 'undefined' ? ModelRegistry.nameFor(id) : id).join(', ');
-                        parts.push(`${source || 'Fallback source'} fallback for ${fallback.join(', ')}.`);
+                        parts.push(I18n.t('provenance.fallbackFor', source || I18n.t('provenance.fallbackSource'), fallback.join(', ')));
                     }
-                    if (unknown.length) parts.push(`Source unknown for ${unknown.join(', ')}.`);
+                    if (unknown.length) parts.push(I18n.t('verification.sourceUnknownFor', unknown.join(', ')));
                     return parts.join(' ');
                 };
 

@@ -334,6 +334,19 @@ const I18n = (() => {
             "verification.probabilitySemanticsReason": "The provider field is a maximum hourly probability, not a probability for a defined whole-day event. Label it as such and do not Brier-score it.",
             "verification.dataKindReanalysis": "reanalysis / modelled historical data, not a direct station observation",
 
+            "provenance.sevenDayCaption": "Seven-day model comparison. The percentage is the maximum hourly precipitation probability for that local day, not a whole-day chance of precipitation; that probability is provider-derived from ensemble members, not a deterministic model value. Temperatures are in {0}; precipitation amounts in {1}; snowfall in {2}.{3}",
+            "provenance.collected": " Data collected {0}.",
+            "provenance.fallbackFor": "{0} fallback for {1}.",
+            "provenance.fallbackSource": "Fallback source",
+            "provenance.field.tempMax": "max temperature",
+            "provenance.field.tempMin": "min temperature",
+            "provenance.field.precipProbabilityMax": "hourly precipitation probability",
+            "provenance.field.precipAmount": "precipitation amount",
+            "provenance.field.snowAmount": "snowfall",
+            "provenance.field.windSpeedMax": "wind speed",
+            "provenance.field.windGustsMax": "wind gusts",
+            "provenance.field.weatherCode": "weather code",
+
         },
         fr: {
             // Messages d'état
@@ -658,6 +671,19 @@ const I18n = (() => {
 
             "verification.probabilitySemanticsReason": "Le champ fournisseur est une probabilit\u00e9 horaire maximale, pas la probabilit\u00e9 d\u2019un \u00e9v\u00e9nement d\u00e9fini sur toute la journ\u00e9e. \u00c9tiquetez-le comme tel et ne le notez pas avec un score de Brier.",
             "verification.dataKindReanalysis": "r\u00e9analyse / donn\u00e9es historiques mod\u00e9lis\u00e9es, pas une observation directe de station",
+
+            "provenance.sevenDayCaption": "Comparaison des mod\u00e8les sur sept jours. Le pourcentage est la probabilit\u00e9 horaire maximale de pr\u00e9cipitations pour ce jour local, pas la probabilit\u00e9 d\u2019un \u00e9v\u00e9nement sur toute la journ\u00e9e; cette probabilit\u00e9 est d\u00e9riv\u00e9e du fournisseur \u00e0 partir des membres d\u2019ensemble, pas une valeur d\u00e9terministe d\u2019un mod\u00e8le. Les temp\u00e9ratures sont en {0}; les quantit\u00e9s de pr\u00e9cipitations en {1}; la neige en {2}.{3}",
+            "provenance.collected": " Donn\u00e9es collect\u00e9es le {0}.",
+            "provenance.fallbackFor": "Source de repli {0} pour {1}.",
+            "provenance.fallbackSource": "Source de repli",
+            "provenance.field.tempMax": "temp\u00e9rature maximale",
+            "provenance.field.tempMin": "temp\u00e9rature minimale",
+            "provenance.field.precipProbabilityMax": "probabilit\u00e9 horaire de pr\u00e9cipitations",
+            "provenance.field.precipAmount": "quantit\u00e9 de pr\u00e9cipitations",
+            "provenance.field.snowAmount": "neige",
+            "provenance.field.windSpeedMax": "vitesse du vent",
+            "provenance.field.windGustsMax": "rafales",
+            "provenance.field.weatherCode": "code m\u00e9t\u00e9orologique",
 
         }
     };
