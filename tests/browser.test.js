@@ -497,6 +497,19 @@ test('mocked browser revisit: previous eligible forecast is verified once and re
   assert.equal(afterRefresh.results, 1);
   assert.equal(verificationFetches.length, 1);
   assert.deepEqual(pageErrors, []);
+
+  await page.click('#language-toggle-btn');
+  await page.waitForFunction(() => document.documentElement.lang === 'fr');
+  await page.waitForFunction(() => document.getElementById('battle-history-section').textContent.includes('Comparaisons de prévisions vérifiées'));
+  const detailText = await page.locator('.verification-day').first().textContent();
+  assert.match(detailText, /Délai de prévision/);
+  assert.match(detailText, /Prévision enregistrée le/);
+  assert.match(detailText, /Source d’observation/);
+  assert.match(detailText, /Une seule comparaison est un exemple/);
+  assert.match(detailText, /Erreur égale/);
+  assert.match(detailText, /Le champ fournisseur est une probabilité horaire maximale/);
+  assert.match(detailText, /réanalyse \/ données historiques modélisées/);
+  assert.match(await page.locator('.verification-day caption').first().textContent(), /Prévision vérifiée pour/);
 });
 
 test('fresh visit: no automatic IP or device lookup; manual search chooses a validated city with metadata', async t => {
