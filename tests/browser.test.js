@@ -1205,6 +1205,22 @@ test('main language toggle is visible and switches in place without fetching or 
   assert.equal(after.verifications, before.verifications);
   assert.deepEqual(missingTranslations, []);
 
+  await page.click('#view-cache-btn');
+  await page.waitForFunction(() => document.getElementById('cache-modal').open === true);
+  assert.equal(await page.textContent('#cache-modal-title'), '📋 Inspecteur du cache');
+  assert.match(await page.getAttribute('#close-cache-btn', 'aria-label'), /Fermer l’inspecteur du cache/);
+  const cacheText = await page.textContent('#cache-content');
+  assert.match(cacheText, /Emplacement actuel/);
+  assert.match(cacheText, /Statut de vérification/);
+  assert.match(cacheText, /Taille approximative du texte stocké/);
+  assert.match(cacheText, /Dernière provenance des prévisions/);
+  assert.match(cacheText, /Toutes les clés d’application stockées/);
+  assert.match(cacheText, /JSON brut \(emplacement, historique et vérifications\)/);
+  assert.match(cacheText, /Votre emplacement enregistré/);
+  assert.deepEqual(missingTranslations, []);
+  await page.click('#close-cache-btn');
+  await page.waitForFunction(() => document.getElementById('cache-modal').open === false);
+
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
   assert.equal(await page.evaluate(() => document.documentElement.lang), 'fr');

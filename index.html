@@ -394,10 +394,10 @@
     <dialog id="cache-modal" aria-labelledby="cache-modal-title" style="border:none; padding:0; border-radius:12px; width:min(700px, calc(100vw - 32px)); max-height:calc(100vh - 32px); background:var(--card); color:var(--text);">
         <div style="padding:30px; max-height:calc(100vh - 32px); overflow-y:auto;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
-                <h2 id="cache-modal-title" tabindex="-1" style="margin:0; font-size:1.3rem;">📋 Cache Inspector</h2>
-                <button id="close-cache-btn" aria-label="Close cache inspector" style="background:none; border:none; font-size:1.5rem; cursor:pointer; min-width:44px; min-height:44px;" type="button">✕</button>
+                <h2 id="cache-modal-title" tabindex="-1" data-i18n="cache.title" style="margin:0; font-size:1.3rem;">📋 Cache Inspector</h2>
+                <button id="close-cache-btn" aria-label="Close cache inspector" data-i18n-aria-label="cache.close" style="background:none; border:none; font-size:1.5rem; cursor:pointer; min-width:44px; min-height:44px;" type="button">✕</button>
             </div>
-            <div id="cache-content" style="font-family:monospace; font-size:0.85rem; line-height:1.6; color:var(--text);">
+            <div id="cache-content" data-i18n="cache.loading" style="font-family:monospace; font-size:0.85rem; line-height:1.6; color:var(--text);">
                 Loading cache...
             </div>
         </div>
