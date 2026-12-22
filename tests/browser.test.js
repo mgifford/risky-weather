@@ -1174,6 +1174,7 @@ test('main language toggle is visible and switches in place without fetching or 
   assert.match(after.languageLabel, /Changer la langue en English/);
   assert.equal(after.unitsLabel, 'Unités de mesure');
   assert.match(after.source, /Lieu partagé/);
+  await page.waitForFunction(() => document.getElementById('battle-history-section').textContent.includes('Comparaisons de prévisions vérifiées'), null, { timeout: 5000 });
   assert.equal(after.preference, 'fr');
   assert.equal(requests.length, requestCount, 'language switch must not request weather again');
   assert.equal(after.history, before.history);
