@@ -405,7 +405,7 @@ npm run test:e2e      # Playwright: subpath load, reload idempotency, DOM fixtur
 npm run test:all      # all of the above
 ```
 
-Results on 2026-12-21 (Node v22.23.5): `npm test` = 139 tests, 139 pass;
+Results on 2026-12-23 (Node v22.23.5): `npm test` = 141 tests, 141 pass;
 `npm run test:e2e` = 22 tests, 22 pass. Re-run rather than trusting these
 numbers after changes.
 

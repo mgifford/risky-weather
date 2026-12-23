@@ -62,3 +62,20 @@ test('contrast, reduced motion and forced-colors preference rules are present', 
   assert.match(css, /--focus-ring:/);
   assert.match(css, /color-scheme:\s*dark/);
 });
+
+test('primary action buttons use tested token pairs in both themes and hover', () => {
+  for (const [name, selector] of [['light', ':root'], ['dark', 'html[data-theme="dark"], body.dark-theme']]) {
+    const tokens = tokenBlock(selector);
+    assert.ok(contrast(tokens['action-text'], tokens['action-bg']) >= 4.5, `${name}: action text on action background`);
+    assert.ok(contrast(tokens['action-text'], tokens['action-bg-hover']) >= 4.5, `${name}: action text on hover background`);
+  }
+  assert.match(css, /\.action-btn\s*\{[^}]*background:\s*var\(--action-bg\)/s);
+  assert.match(css, /\.btn-history-share\s*\{[^}]*background:\s*var\(--action-bg\)/s);
+  assert.match(css, /\.btn-history-share:focus\s*\{[^}]*outline:\s*3px solid var\(--focus-ring\)/s);
+});
+
+test('retired dark-mode text and button literals do not return outside token definitions', () => {
+  for (const literal of ['#6f86a6', '#6e7f9c', '#808080', '#6680ae', '#d7e6fa', '#b9c9e0', '#3474ff', '#ed3838', '#0c7bb3']) {
+    assert.equal(css.toLowerCase().includes(literal), false, `${literal} should use a semantic token`);
+  }
+});
