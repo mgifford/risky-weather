@@ -20,6 +20,9 @@
     --control-text: var(--text);
     --control-border: #718096;
     --focus-ring: #1e3a8a;
+    --action-bg: #1e3a8a;
+    --action-bg-hover: #1e40af;
+    --action-text: #ffffff;
 }
 
 /* Dark theme variables applied when `data-theme="dark"` on the root */
@@ -41,6 +44,9 @@ html[data-theme="dark"], body.dark-theme {
     --control-text: var(--text);
     --control-border: #7385a3;
     --focus-ring: #9bd3ff;
+    --action-bg: #075f8f;
+    --action-bg-hover: #0a6a9e;
+    --action-text: #ffffff;
 }
 
 /* Ensure external/footer links in dark mode meet contrast requirements */
@@ -55,7 +61,7 @@ html[data-theme="dark"] .debug-label,
 body.dark-theme .debug-label,
 html[data-theme="dark"] #storage-display,
 body.dark-theme #storage-display {
-    color: #7385a3; /* meets 4.8:1 vs --bg */
+    color: var(--subtext); /* meets 4.8:1 vs --bg */
 }
 
 /* Small muted text used across the UI */
@@ -63,38 +69,38 @@ html[data-theme="dark"] .muted, body.dark-theme .muted,
 html[data-theme="dark"] .debug-info .debug-info-line span,
 html[data-theme="dark"] .info-box-title,
 body.dark-theme .muted {
-    color: #7385a3; /* accessible subtext color */
+    color: var(--subtext); /* accessible subtext color */
 }
 
 /* Temperature / key numeric values need stronger contrast in dark mode */
 html[data-theme="dark"] .temp-val, body.dark-theme .temp-val {
-    color: #6f86a6; /* adjusted for >=4.5:1 contrast vs dark bg */
+    color: var(--text); /* adjusted for >=4.5:1 contrast vs dark bg */
 }
 
 /* Column day labels */
 html[data-theme="dark"] .col-day, body.dark-theme .col-day {
-    color: #6e7f9c; /* meets 4.6:1 on dark bg */
+    color: var(--subtext); /* meets 4.6:1 on dark bg */
 }
 
 /* Muted details (wind, small measurements) */
 html[data-theme="dark"] .small-muted, body.dark-theme .small-muted,
 html[data-theme="dark"] .forecast-table td div[style], body.dark-theme .forecast-table td div[style] {
-    color: #808080; /* neutral grey with sufficient contrast */
+    color: var(--subtext); /* neutral grey with sufficient contrast */
 }
 
 /* Historical normals / record highlight corrections */
 html[data-theme="dark"] #historical-normals-content span, body.dark-theme #historical-normals-content span {
-    color: #6680ae;
+    color: var(--subtext);
 }
 
 /* Education lesson content: ensure sufficient contrast for paragraph text and small counter */
 html[data-theme="dark"] #lesson-content, body.dark-theme #lesson-content,
 html[data-theme="dark"] .lesson-content, body.dark-theme .lesson-content {
-    color: #d7e6fa; /* lightened text for body of lesson to meet 4.5:1 */
+    color: var(--text); /* lightened text for body of lesson to meet 4.5:1 */
 }
 
 html[data-theme="dark"] #lesson-counter, body.dark-theme #lesson-counter {
-    color: #b9c9e0; /* slightly stronger subtext for small counter to meet 4.5:1 */
+    color: var(--subtext); /* slightly stronger subtext for small counter to meet 4.5:1 */
 }
 
 /* ECCC / external data links in dark mode - use highlight-strong if suitable */
@@ -104,16 +110,16 @@ html[data-theme="dark"] a[rel~="noopener"], body.dark-theme a[rel~="noopener"] {
 
 /* Warming section: ensure small labels and external link meet contrast in dark mode */
 html[data-theme="dark"] #warming-section div[style], body.dark-theme #warming-section div[style] {
-    color: #6e7f9c !important;
+    color: var(--subtext) !important;
 }
 
 html[data-theme="dark"] #warming-section a, body.dark-theme #warming-section a {
-    color: #3474ff !important; /* meets 4.5:1 on dark bg */
+    color: var(--highlight) !important; /* meets 4.5:1 on dark bg */
 }
 
 /* CAT (Climate Action Tracker) dark-mode adjustments */
 html[data-theme="dark"] #cat-section div[style], body.dark-theme #cat-section div[style] {
-    color: #6680ae; /* meets contrast for body text */
+    color: var(--subtext); /* meets contrast for body text */
 }
 
 /* CAT message and rating elements use classes instead of inline colors so
@@ -130,7 +136,7 @@ html[data-theme="dark"] #cat-section div[style], body.dark-theme #cat-section di
 
 /* Dark-mode overrides for message and ratings */
 html[data-theme="dark"] .cat-message, body.dark-theme .cat-message {
-    color: #6680ae;
+    color: var(--subtext);
 }
 
 html[data-theme="dark"] .cat-rating.critically, body.dark-theme .cat-rating.critically {
@@ -143,24 +149,24 @@ html[data-theme="dark"] .cat-rating.compatible, body.dark-theme .cat-rating.comp
 
 /* RSS feed links: ensure high contrast in dark mode */
 html[data-theme="dark"] #rss-section a[target="_blank"], body.dark-theme #rss-section a[target="_blank"] {
-    color: #6680ae !important; /* title links */
+    color: var(--subtext) !important; /* title links */
 }
 
 html[data-theme="dark"] #rss-section a[style*="Read more"], body.dark-theme #rss-section a[style*="Read more"] {
-    color: #3474ff !important; /* explicit Read more links */
+    color: var(--highlight) !important; /* explicit Read more links */
 }
 
 html[data-theme="dark"] #rss-section div[style] a, body.dark-theme #rss-section div[style] a {
-    color: #3474ff !important;
+    color: var(--highlight) !important;
 }
 
 /* Carbon section: ensure countdown and reference link are readable in dark mode */
 html[data-theme="dark"] #carbon-countdown, body.dark-theme #carbon-countdown {
-    color: #6680ae;
+    color: var(--subtext);
 }
 
 html[data-theme="dark"] #carbon-section a, body.dark-theme #carbon-section a {
-    color: #6e7f9c;
+    color: var(--subtext);
 }
 
 /* Use class-based selectors to override inline styles more reliably */
@@ -168,11 +174,11 @@ html[data-theme="dark"] #carbon-section a, body.dark-theme #carbon-section a {
 .carbon-ref-link { color: var(--subtext); }
 
 html[data-theme="dark"] .carbon-countdown, body.dark-theme .carbon-countdown {
-    color: #6680ae; /* meets ~4.7:1 against --card (#0b1220) */
+    color: var(--subtext); /* meets ~4.7:1 against --card (#0b1220) */
 }
 
 html[data-theme="dark"] .carbon-ref-link, body.dark-theme .carbon-ref-link {
-    color: #6e7f9c; /* meets ~4.6:1 for small reference text */
+    color: var(--subtext); /* meets ~4.6:1 for small reference text */
 }
 
 /* Carbon Live countdown (uses var(--accent) in light mode) */
@@ -181,31 +187,24 @@ html[data-theme="dark"] .carbon-ref-link, body.dark-theme .carbon-ref-link {
 
 /* Dark mode overrides for Carbon Live to ensure accessible contrast */
 html[data-theme="dark"] .carbon-live-countdown, body.dark-theme .carbon-live-countdown {
-    color: #ed3838; /* meets ~4.66:1 vs dark card */
+    color: var(--accent); /* meets ~4.66:1 vs dark card */
 }
 html[data-theme="dark"] .carbon-live-ref, body.dark-theme .carbon-live-ref {
-    color: #3474ff; /* meets ~4.54:1 for small link text */
+    color: var(--highlight); /* meets ~4.54:1 for small link text */
 }
 
 /* Defensive overrides if inline styles are present (force accessible dark-mode colors) */
 #carbon-countdown[style], .carbon-countdown[style] {
-    color: #6680ae !important;
+    color: var(--subtext) !important;
 }
 
 a[href$="climateclock.net/"][style], .carbon-live-ref[style], .carbon-ref-link[style] {
     color: var(--highlight) !important;
 }
 
-/* History share button in dark mode - improve background for white text contrast */
-html[data-theme="dark"] #history-share-btn, body.dark-theme #history-share-btn,
-html[data-theme="dark"] .btn-history-share, body.dark-theme .btn-history-share {
-    background: #075f8f; /* adjusted to reach sufficient contrast with white text */
-    color: #ffffff;
-}
-
 /* Secondary buttons (reset/refresh/view cache/share) - ensure contrast */
 html[data-theme="dark"] .secondary-btn, body.dark-theme .secondary-btn {
-    color: #6680ae;
+    color: var(--subtext);
 }
 
 /* Theme toggle buttons */
@@ -400,18 +399,18 @@ h1 { margin: 0; font-weight: 800; letter-spacing: -1px; font-size: 1.8rem; }
     background: color-mix(in srgb, var(--highlight) 8%, var(--card));
 }
 .action-btn {
-    background: var(--highlight);
-    color: white;
+    background: var(--action-bg);
+    color: var(--action-text);
     border: none;
     padding: 8px 16px;
     border-radius: 4px;
     cursor: pointer;
     font-weight: 600;
     font-size: 0.85rem;
-    transition: opacity 0.2s;
+    transition: background-color 0.2s;
 }
 .action-btn:hover {
-    opacity: 0.85;
+    background: var(--action-bg-hover);
 }
 .action-btn-remind {
     background: color-mix(in srgb, var(--highlight) 60%, transparent);
@@ -505,10 +504,10 @@ input:focus-visible, select:focus-visible, summary:focus-visible, [role="button"
     margin-top: 20px;
 }
 
-/* History share button: higher contrast for light mode and accessible focus */
+/* History share button: primary action uses a contrast-tested token pair. */
 .btn-history-share {
-    background: #0c7bb3; /* adjusted to ensure white text meets 4.5:1 */
-    color: #ffffff;
+    background: var(--action-bg) !important;
+    color: var(--action-text) !important;
     border: none;
     padding: 6px 8px;
     border-radius: 6px;
@@ -516,20 +515,15 @@ input:focus-visible, select:focus-visible, summary:focus-visible, [role="button"
     font-size: 0.85rem;
 }
 
-/* Ensure inline styles don't accidentally set low-contrast background on this share button */
 #history-share-btn[style], .btn-history-share[style] {
-    background: #0c7bb3 !important;
-    color: #ffffff !important;
-}
-.btn-history-share, #history-share-btn {
-    background: #0c7bb3 !important;
-    color: #ffffff !important;
+    background: var(--action-bg) !important;
+    color: var(--action-text) !important;
 }
 .btn-history-share:hover {
-    background: var(--highlight-strong, color-mix(in srgb, var(--highlight) 80%, transparent));
+    background: var(--action-bg-hover) !important;
 }
 .btn-history-share:focus {
-    outline: 3px solid color-mix(in srgb, var(--highlight) 36%, transparent);
+    outline: 3px solid var(--focus-ring);
     outline-offset: 2px;
 }
 
@@ -712,6 +706,8 @@ body { padding-bottom: 28px; }
         --accent: #9b1c1c;
         --focus-ring: #0c2461;
         --control-border: #1a202c;
+        --action-bg: #0c2461;
+        --action-bg-hover: #0c2461;
     }
     html[data-theme="dark"], body.dark-theme {
         --text: #ffffff;
@@ -721,6 +717,8 @@ body { padding-bottom: 28px; }
         --accent: #ffb0b0;
         --focus-ring: #ffffff;
         --control-border: #ffffff;
+        --action-bg: #075f8f;
+        --action-bg-hover: #0b5c84;
     }
     .card, .secondary-btn, button, input, select, summary, [role="button"] {
         border: 2px solid var(--focus-ring);

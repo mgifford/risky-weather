@@ -77,6 +77,36 @@ resets.
 5. Keep data-driven visual encodings mapped through documented classes or
    styles; they are allowed where they carry real data.
 
+## Residual action and dark-text audit (2026-12-23)
+
+The first residual audit added three action tokens in both theme blocks:
+
+| Role | Light | Dark | Use |
+|---|---|---|---|
+| `--action-bg` | `#1e3a8a` | `#075f8f` | filled primary actions and share button |
+| `--action-bg-hover` | `#1e40af` | `#0a6a9e` | their hover background |
+| `--action-text` | `#ffffff` | `#ffffff` | text on those backgrounds |
+
+White text measures 10.36:1 on the light action background and 6.90:1 on
+the dark one; hover measures 8.72:1 and 5.89:1. Filled action buttons
+previously used `--highlight` with white text, only 1.60:1 in dark mode.
+Hover now changes the background token rather than applying opacity, and
+the history-share focus outline uses `--focus-ring` instead of a translucent
+highlight mix.
+
+Near-threshold dark-mode text literals were replaced with the measured
+`--text`, `--subtext`, `--highlight` and `--accent` tokens (for example
+`#6680ae` on cards is now `--subtext`, 12.61:1). A regression asserts the
+retired literals do not return. Intentional data colours, such as CAT rating
+categories, model identity colours and chart/stripe colours, remain outside
+this text-token migration because they carry labels or accessible tables.
+
+This is a partial audit. Inline-style colour literals, warning/action accent
+colours and decorative borders/shadows still need a component-by-component
+review, and the full 320px/zoom, text-spacing, forced-color and contrast
+preference matrix still requires manual evidence. Do not treat these tests as
+a complete colour-conformance claim.
+
 ## Remaining 2A work
 
 This slice adds the core tokens, theme preference, focus token, media
