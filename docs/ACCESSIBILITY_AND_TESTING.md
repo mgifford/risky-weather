@@ -1,6 +1,6 @@
 # Accessibility and testing
 
-Reviewed 2026-12-21. This is a practical checklist, not a conformance claim.
+Reviewed 2026-12-23. This is a practical checklist, not a conformance claim.
 ACCESSIBILITY.md remains the public position statement.
 
 ## Automated checks that exist
@@ -76,13 +76,15 @@ Automation catches only a subset of accessibility issues. It does not test:
 
 ## Current known gaps
 
-- The new location actions and privacy details are English-only; the rest of
-  the interface has English/French strings. A French pass is needed.
+- French translation is broad but not complete for every legacy clause in
+  optional climate blocks. Key parity and many dynamic labels are tested; a full
+  French content and screen-reader pass is still needed.
 - No manual screen-reader or full keyboard pass has been recorded for the new
   verification and alert components.
-- The existing `ci:a11y` script loads the live app; the deterministic CI axe
-  pass covers one mocked rendered state instead. Other dynamic states and the
-  live network path do not have equivalent coverage yet.
+- The existing `ci:a11y` script loads the live app; deterministic CI axe scans
+  cover mocked main-page light, dark and forced-colors states plus the
+  projection page. Other dynamic states and the live network path do not have
+  equivalent coverage yet.
 - External-link checking (Lychee) and a full offline/update service-worker
   lifecycle matrix are not in CI yet. Relative Markdown links are checked by
   the local script.
