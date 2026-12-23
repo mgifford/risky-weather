@@ -755,6 +755,7 @@ body { padding-bottom: 28px; }
     :focus-visible { outline: 3px solid Highlight; }
     .card, .forecast-table th, .forecast-table td { border: 1px solid CanvasText; }
     .rain-pill, .uncertainty-badge { forced-color-adjust: auto; }
+    .theme-btn[aria-pressed="true"] { background: Highlight; color: HighlightText; border-color: Highlight; }
 }
 
 #cache-modal::backdrop { background: rgba(0,0,0,0.5); }

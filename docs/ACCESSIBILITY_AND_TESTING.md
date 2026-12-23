@@ -20,8 +20,8 @@ seven-day rendering, explicit probability wording, empty and verified states,
 reload idempotency, a clock-driven two-visit verification, inert markup-like
 DOM fixtures, alert states, climate block smoke checks, and a fresh visit with
 no automatic IP/device lookup followed by manual city search. The suite also
-runs axe against the mocked rendered page (WCAG 2.2 A/AA, serious and critical
-findings), exercises the visible stale-cache label after a failed refresh, and
+runs axe against the mocked rendered page in light, dark and forced-colors media
+states (WCAG 2.2 A/AA, serious and critical findings), exercises the visible stale-cache label after a failed refresh, and
 checks real service-worker registration at the subpath plus an offline reload
 with an unrelated cache preserved. Unit-preference browser tests cover automatic
 US-country detection, explicit override persistence, a no-refetch assertion and
@@ -52,7 +52,7 @@ Automation catches only a subset of accessibility issues. It does not test:
 
 - keyboard operation and logical focus order through all controls,
 - screen-reader reading order or announcement quality for dynamic status,
-- full 200%/400% zoom, forced-colors or print output (320px reflow and text spacing are covered by the fixture above),
+- full 200%/400% zoom, visual forced-colors review and print output (320px reflow, text spacing and an automated forced-colors axe scan are covered by the fixtures above),
 - content clarity and usability of the verification tables.
 
 ## Manual checks still needed

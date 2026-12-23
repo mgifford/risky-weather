@@ -599,7 +599,7 @@ test('fresh visit: no automatic IP or device lookup; manual search chooses a val
 });
 
 
-test('deterministic axe scan: mocked page has no serious or critical WCAG 2.2 A/AA violations', async t => {
+test('deterministic axe scan: mocked page has no serious or critical WCAG 2.2 A/AA violations in light, dark and forced-colors states', async t => {
   const { server, port } = await startStaticServer();
   const browser = await launchBrowser();
   t.after(async () => { await browser.close(); server.close(); });
@@ -616,6 +616,24 @@ test('deterministic axe scan: mocked page has no serious or critical WCAG 2.2 A/
   const summary = blocking.map(v => `${v.id} (${v.impact}): ${v.nodes.length} node(s)`).join('; ');
   assert.deepEqual(blocking.map(v => v.id), [], `axe findings: ${summary}`);
   assert.equal(results.passes.length > 0, true);
+
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.waitForFunction(() => document.documentElement.getAttribute('data-theme') === 'dark');
+  await page.waitForTimeout(300);
+  const darkResults = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa'])
+    .analyze();
+  const darkBlocking = (darkResults.violations || []).filter(v => ['serious', 'critical'].includes(v.impact));
+  assert.deepEqual(darkBlocking.map(v => v.id), [], `dark axe findings: ${JSON.stringify(darkBlocking.map(v => ({ id: v.id, nodes: v.nodes.map(n => ({ target: n.target, failureSummary: n.failureSummary, html: n.html })) })))}`);
+
+  await page.emulateMedia({ forcedColors: 'active' });
+  await page.waitForFunction(() => window.matchMedia('(forced-colors: active)').matches);
+  await page.waitForTimeout(300);
+  const forcedResults = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa'])
+    .analyze();
+  const forcedBlocking = (forcedResults.violations || []).filter(v => ['serious', 'critical'].includes(v.impact));
+  assert.deepEqual(forcedBlocking.map(v => v.id), [], `forced-colors axe findings: ${JSON.stringify(forcedBlocking.map(v => ({ id: v.id, nodes: v.nodes.map(n => ({ target: n.target, failureSummary: n.failureSummary, html: n.html })) })))}`);
 });
 
 
