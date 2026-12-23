@@ -7,6 +7,7 @@
     --highlight: #1e3a8a; /* Darker for AA contrast */
     --highlight-strong: #1e40af;
     --accent: #c53030; /* Darker for AA contrast */
+    --warning: #7a3f00;
     --gem-color: #c53030; /* Canadian Red */
     --euro-color: #2b6cb0; /* Euro Blue */
     --gfs-color: #805ad5; /* US Purple */
@@ -36,6 +37,7 @@ html[data-theme="dark"], body.dark-theme {
     --highlight: #9bd3ff;
     --highlight-strong: #6ec1ff;
     --accent: #ff4d4d; /* accessible red for dark mode */
+    --warning: #ffcc80;
     --surface: var(--bg);
     --surface-raised: var(--card);
     --text-muted: var(--subtext);
@@ -393,8 +395,8 @@ h1 { margin: 0; font-weight: 800; letter-spacing: -1px; font-size: 1.8rem; }
     background: color-mix(in srgb, var(--accent) 10%, var(--card));
 }
 .action-important {
-    border-left-color: #FF9800;
-    background: color-mix(in srgb, #FF9800 10%, var(--card));
+    border-left-color: var(--warning);
+    background: color-mix(in srgb, var(--warning) 10%, var(--card));
 }
 .action-info {
     border-left-color: var(--highlight);

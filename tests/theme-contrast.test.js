@@ -34,7 +34,7 @@ function tokenBlock(selector) {
 test('light and dark text tokens meet AA contrast on both surfaces', () => {
   for (const [name, selector] of [['light', ':root'], ['dark', 'html[data-theme="dark"], body.dark-theme']]) {
     const tokens = tokenBlock(selector);
-    for (const foreground of ['text', 'subtext', 'highlight', 'accent']) {
+    for (const foreground of ['text', 'subtext', 'highlight', 'accent', 'warning']) {
       for (const background of ['bg', 'card']) {
         const value = contrast(tokens[foreground], tokens[background]);
         assert.ok(value >= 4.5, `${name}: --${foreground} on --${background} is ${value.toFixed(2)}`);
@@ -100,4 +100,21 @@ test('shared border and optional-error tokens replace light-only fallbacks', () 
   assert.ok(ui.includes('1px solid var(--border-color)'));
   assert.ok(rss.includes('1px solid var(--border-color)'));
   assert.ok(app.includes('color: var(--danger)'));
+});
+
+test('warning role uses a contrast-tested token instead of literal orange', () => {
+  for (const selector of [':root', 'html[data-theme="dark"], body.dark-theme']) {
+    const tokens = tokenBlock(selector);
+    assert.match(tokens.warning, /^#[0-9a-f]{6}$/i);
+    assert.ok(contrast(tokens.warning, tokens.card) >= 4.5, `${selector}: warning on card`);
+    assert.ok(contrast(tokens.warning, tokens.bg) >= 4.5, `${selector}: warning on page`);
+  }
+  assert.equal(css.toLowerCase().includes('#ff9800'), false);
+  const html = fs.readFileSync(path.resolve(__dirname, '..', 'index.html'), 'utf8');
+  const ui = fs.readFileSync(path.resolve(__dirname, '..', 'modules/ui.js'), 'utf8');
+  for (const source of [html, ui]) assert.equal(source.toLowerCase().includes('#ff9800'), false);
+  assert.equal(html.includes('#b26b00'), false);
+  assert.match(css, /border-left-color:\s*var\(--warning\)/);
+  assert.match(html, /var\(--warning\)/);
+  assert.match(ui, /color: 'var\(--warning\)'/);
 });
