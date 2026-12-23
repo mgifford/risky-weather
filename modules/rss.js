@@ -178,7 +178,7 @@ const RSS = (() => {
 
         for (const item of items) {
             const li = document.createElement('li');
-            li.style.cssText = 'margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid #edf2f7;';
+            li.style.cssText = 'margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border-color);';
             const href = safeHttpUrl(item.link);
             const titleEl = href ? document.createElement('a') : document.createElement('span');
             if (href) {

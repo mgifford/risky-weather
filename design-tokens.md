@@ -107,6 +107,15 @@ review, and the full 320px/zoom, text-spacing, forced-color and contrast
 preference matrix still requires manual evidence. Do not treat these tests as
 a complete colour-conformance claim.
 
+A follow-up added the missing `--border-color` alias (derived from the tested
+`--control-border`) to both theme blocks. The control border measures 3.71:1
+against the light page, 4.02:1 against the light card, 4.80:1 against the dark
+page and 5.00:1 against the dark card. Shared borders in the location badge,
+connection indicator, share menu, forecast headings, RSS rows, almanac and
+history now use that token, so dark mode no longer falls back to the light
+`#e0e0e0`. Optional-block error detail now uses `--danger` instead of the
+light-only `#cc6666` (3.71:1 on white, below AA).
+
 ## Remaining 2A work
 
 This slice adds the core tokens, theme preference, focus token, media

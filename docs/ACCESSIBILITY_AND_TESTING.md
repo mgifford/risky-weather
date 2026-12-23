@@ -27,7 +27,7 @@ with an unrelated cache preserved. Unit-preference browser tests cover automatic
 US-country detection, explicit override persistence, a no-refetch assertion and
 unchanged history/verification storage; `tests/units.test.js` covers the
 conversion formulas and zero/negative/missing/delta cases. `tests/theme-contrast.test.js`
-checks the measured light/dark text, focus-ring and primary-action token pairs, and guards against retired low-contrast literals returning. The theme
+checks the measured light/dark text, focus-ring, primary-action and border token pairs, and guards against retired low-contrast literals returning. The theme
 browser test covers System default, explicit Light persistence, live colour
 scheme changes and aria-pressed state. The projections browser test covers
 explicit loading (no climate request before the button), three-model table

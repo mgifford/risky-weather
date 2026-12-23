@@ -66,7 +66,7 @@
             </div>
             <div style="display:flex; gap:8px; align-items:center;">
                 <button id="language-toggle-btn" class="language-toggle" title="Toggle language" aria-label="Toggle language" type="button"></button>
-                <div id="connection-indicator" class="connection-indicator" title="Click to check connection" aria-label="Connection status" role="button" tabindex="0" style="display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 4px; cursor: pointer; background: var(--card); border: 1px solid var(--border-color, #e0e0e0);">
+                <div id="connection-indicator" class="connection-indicator" title="Click to check connection" aria-label="Connection status" role="button" tabindex="0" style="display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 4px; cursor: pointer; background: var(--card); border: 1px solid var(--border-color);">
                     <span class="connection-dot connected" style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: green; transition: background 0.3s;"></span>
                     <span class="connection-text" style="font-size: 0.8rem; color: var(--subtext);">Online</span>
                 </div>
@@ -93,7 +93,7 @@
                 <span style="position: absolute; left: auto; right: auto; color: var(--subtext); pointer-events: none; margin-left: 8px;">🔍</span>
                 <ul id="city-search-results" role="listbox" aria-live="polite" style="display: none; position: absolute; top: 100%; left: 0; right: 0; background: var(--card); border: 2px solid color-mix(in srgb, var(--card) 80%, transparent); border-top: none; border-radius: 0 0 6px 6px; max-height: 300px; overflow-y: auto; z-index: 1000; box-shadow: 0 4px 6px rgba(0,0,0,0.1);"></ul>
                 
-                <div class="location-badge" id="location-display" style="font-size: 0.85rem; padding: 6px 10px; border-radius: 4px; background: color-mix(in srgb, var(--card) 50%, transparent); border: 1px solid var(--border-color, #e0e0e0); text-align: right; flex: 0 1 auto; word-break: break-word;">—</div>
+                <div class="location-badge" id="location-display" style="font-size: 0.85rem; padding: 6px 10px; border-radius: 4px; background: color-mix(in srgb, var(--card) 50%, transparent); border: 1px solid var(--border-color); text-align: right; flex: 0 1 auto; word-break: break-word;">—</div>
             </div>
             <p id="location-source" style="font-size: 0.8rem; color: var(--subtext); margin: 6px 0 0 0;"></p>
             <div id="location-actions" style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">
@@ -224,7 +224,7 @@
             </div>
             
             <!-- Model Disagreement - moved inside 7-day section -->
-            <div style="margin-top: 24px; border-top: 1px solid var(--border-color, #e0e0e0); padding-top: 16px;">
+            <div style="margin-top: 24px; border-top: 1px solid var(--border-color); padding-top: 16px;">
                 <details>
                     <summary style="cursor: pointer; font-weight: 600; font-size: 1rem; padding: 8px 0; list-style-position: outside;">🎯 Understanding Model Disagreement</summary>
                     <div style="margin-top:6px; font-size:0.85rem;">
@@ -364,7 +364,7 @@
             <button id="view-cache-btn" class="secondary-btn" data-i18n="ui.viewCache" style="margin: 4px;" type="button">View Cache</button>
             <div style="position: relative; display: inline-block; margin-left: 10px;">
                 <button id="share-btn" class="secondary-btn" data-i18n="ui.shareLocation" aria-haspopup="menu" aria-expanded="false" type="button">🔗 Share</button>
-                <div id="share-menu" role="menu" style="display: none; position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); background: var(--card); border: 1px solid var(--border-color, #e0e0e0); border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.15); min-width: 200px; margin-bottom: 8px; z-index: 1000; overflow: hidden;">
+                <div id="share-menu" role="menu" style="display: none; position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); background: var(--card); border: 1px solid var(--border-color); border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.15); min-width: 200px; margin-bottom: 8px; z-index: 1000; overflow: hidden;">
                     <button id="share-copy-btn" role="menuitem" style="width: 100%; text-align: left; padding: 10px 16px; border: none; background: none; cursor: pointer; font-size: 0.9rem; color: var(--text); transition: background 0.2s;" onmouseover="this.style.background='color-mix(in srgb, var(--card) 70%, transparent)'" onmouseout="this.style.background='none'" type="button">📋 Copy Link</button>
                     <button id="share-linkedin-btn" role="menuitem" style="width: 100%; text-align: left; padding: 10px 16px; border: none; background: none; cursor: pointer; font-size: 0.9rem; color: var(--text); transition: background 0.2s;" onmouseover="this.style.background='color-mix(in srgb, var(--card) 70%, transparent)'" onmouseout="this.style.background='none'" type="button">💼 Share on LinkedIn</button>
                     <button id="share-mastodon-btn" role="menuitem" style="width: 100%; text-align: left; padding: 10px 16px; border: none; background: none; cursor: pointer; font-size: 0.9rem; color: var(--text); transition: background 0.2s;" onmouseover="this.style.background='color-mix(in srgb, var(--card) 70%, transparent)'" onmouseout="this.style.background='none'" type="button">🐘 Share on Mastodon</button>
