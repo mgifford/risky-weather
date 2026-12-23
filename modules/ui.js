@@ -844,21 +844,25 @@ const UI = (() => {
             const history = typeof Storage.getHistoricalForecasts === 'function' ? Storage.getHistoricalForecasts() : [];
             const verifications = typeof Storage.getVerifications === 'function' ? Storage.getVerifications() : {};
             const storageStatus = typeof Storage.getStorageStatus === 'function' ? Storage.getStorageStatus() : null;
-            const description = {
-                user_loc_v6: 'Your saved location (city, latitude, longitude)',
-                history_v7: 'Up to 31 collection dates per location of normalized forecast snapshots',
-                verifications_v7: 'Verification results, keyed by record and valid date',
-                app_units: 'Measurement unit preference (auto, metric or US customary)',
-                migration_v7: 'Timestamp and note about legacy v6 data migration',
-                forecast_cache_v1: 'Last successful forecast/current response per location with retrieval time; shown only after a failed refresh and marked stale',
-                provenance_migration_v1: 'One-time provenance migration record',
-                history_provenance_quarantine_v1: 'Raw old records with ambiguous date-only provenance, kept for inspection only',
-                verifications_provenance_quarantine_v1: 'Verification results derived from quarantined old records; excluded from scoring',
-                forecast_cache_provenance_quarantine_v1: 'Old cached forecasts without by-model provenance; excluded from reuse',
-                history_v6: 'Legacy v6 forecasts — retained but marked unverified and not scored',
-                scoreboard_v6: 'Legacy v6 scoreboard — retained but no longer used or displayed',
-                last_scored_date_v6: 'Legacy v6 last-scored date — not used'
+            const descriptionKeys = {
+                user_loc_v6: 'cache.description.user_loc_v6',
+                history_v7: 'cache.description.history_v7',
+                verifications_v7: 'cache.description.verifications_v7',
+                app_units: 'cache.description.app_units',
+                migration_v7: 'cache.description.migration_v7',
+                forecast_cache_v1: 'cache.description.forecast_cache_v1',
+                provenance_migration_v1: 'cache.description.provenance_migration_v1',
+                history_provenance_quarantine_v1: 'cache.description.history_provenance_quarantine_v1',
+                verifications_provenance_quarantine_v1: 'cache.description.verifications_provenance_quarantine_v1',
+                forecast_cache_provenance_quarantine_v1: 'cache.description.forecast_cache_provenance_quarantine_v1',
+                history_v6: 'cache.description.history_v6',
+                scoreboard_v6: 'cache.description.scoreboard_v6',
+                last_scored_date_v6: 'cache.description.last_scored_date_v6',
+                'preferred-theme': 'cache.description.preferredTheme',
+                app_language: 'cache.description.appLanguage'
             };
+            const description = {};
+            Object.entries(descriptionKeys).forEach(([key, translationKey]) => { description[key] = I18n.t(translationKey); });
             let allKeys = [];
             let approximateBytes = 0;
             try {
@@ -883,48 +887,48 @@ const UI = (() => {
                 children: [child]
             }));
 
-            addHeading('Current location');
+            addHeading(I18n.t('cache.heading.currentLocation'));
             if (location) {
                 const lines = [];
-                lines.push('City: ' + (location.city || 'Not available'));
-                lines.push('Latitude: ' + (location.lat ?? 'Not available'));
-                lines.push('Longitude: ' + (location.lon ?? 'Not available'));
-                if (location.ip) lines.push('IP: ' + location.ip);
+                lines.push(I18n.t('cache.city', location.city || I18n.t('cache.notAvailable')));
+                lines.push(I18n.t('cache.latitude', location.lat ?? I18n.t('cache.notAvailable')));
+                lines.push(I18n.t('cache.longitude', location.lon ?? I18n.t('cache.notAvailable')));
+                if (location.ip) lines.push(I18n.t('cache.ip', location.ip));
                 addBox(makeElement('div', { text: lines.join('\n'), style: { whiteSpace: 'pre-wrap' } }));
             } else {
-                addBox(makeElement('div', { text: 'No location saved' }));
+                addBox(makeElement('div', { text: I18n.t('cache.noLocation') }));
             }
 
-            addHeading('Verification status');
+            addHeading(I18n.t('cache.heading.verificationStatus'));
             const statusLines = [
-                `Normalized forecast snapshots: ${history.filter(record => record && !record.legacy).length}`,
-                `Legacy unverified records: ${history.filter(record => record && record.legacy).length}`,
-                `Saved verification results: ${Object.keys(verifications).length}`,
-                `Provenance-quarantined records: ${history.filter(record => record && record.provenanceQuarantined).length}`,
-                `Approximate stored text size: ${approximateBytes} characters (${(approximateBytes / 1024).toFixed(1)} KB)`,
-                `Retention: at most 31 collection dates per location and 180 days relative to that location's newest saved date`,
+                I18n.t('cache.status.snapshots', history.filter(record => record && !record.legacy).length),
+                I18n.t('cache.status.legacy', history.filter(record => record && record.legacy).length),
+                I18n.t('cache.status.verificationResults', Object.keys(verifications).length),
+                I18n.t('cache.status.quarantined', history.filter(record => record && record.provenanceQuarantined).length),
+                I18n.t('cache.status.size', approximateBytes, (approximateBytes / 1024).toFixed(1)),
+                I18n.t('cache.status.retention'),
                 storageStatus && !storageStatus.persistent
-                    ? 'Browser storage is unavailable; values are kept in memory for this visit only.'
-                    : 'Browser storage: persistent for this browser'
+                    ? I18n.t('cache.status.storageUnavailable')
+                    : I18n.t('cache.status.storagePersistent')
             ];
             const dates = history.filter(record => record && record.savedDate)
                 .map(record => record.savedDate).sort();
-            if (dates.length) statusLines.push(`Collection dates: ${dates[0]} to ${dates[dates.length - 1]}`);
+            if (dates.length) statusLines.push(I18n.t('cache.status.collectionDates', dates[0], dates[dates.length - 1]));
             const byLocation = {};
             history.filter(record => record && !record.legacy).forEach(record => {
-                const key = record.location?.key || 'unknown';
+                const key = record.location?.key || I18n.t('cache.unknown');
                 if (!byLocation[key]) byLocation[key] = { count: 0, city: record.location?.city || '' };
                 byLocation[key].count++;
             });
             Object.entries(byLocation).forEach(([key, info]) => {
-                statusLines.push(`Coverage: ${info.city || 'Unnamed location'} (${key}) — ${info.count} snapshot(s)`);
+                statusLines.push(I18n.t('cache.status.coverage', info.city || I18n.t('cache.unnamedLocation'), key, info.count));
             });
             addBox(makeElement('div', { text: statusLines.join('\n'), style: { whiteSpace: 'pre-wrap' } }));
 
             const latestRecord = history.find(record => record && !record.legacy && record.forecasts);
             if (latestRecord) {
-                addHeading('Latest forecast provenance');
-                const provenanceLines = [`Collected: ${latestRecord.collectedAt || 'unknown'}`];
+                addHeading(I18n.t('cache.heading.latestProvenance'));
+                const provenanceLines = [I18n.t('cache.latest.collected', latestRecord.collectedAt || I18n.t('cache.unknown'))];
                 for (const slot of ['modelA', 'modelB']) {
                     const model = latestRecord.forecasts[slot];
                     if (!model) continue;
@@ -940,31 +944,31 @@ const UI = (() => {
                             else if (entry.kind === 'unknown') unknown++;
                         }
                     }
-                    provenanceLines.push(`${model.name || model.id}: ${fallback} fallback value(s)${sources.size ? ' from ' + Array.from(sources).join(', ') : ''}, ${derived} provider-derived probability value(s), ${unknown} unknown-source value(s)`);
+                    provenanceLines.push(I18n.t('cache.latest.line', model.name || model.id, fallback, sources.size ? I18n.t('cache.latest.sources', Array.from(sources).join(', ')) : '', derived, unknown));
                 }
                 addBox(makeElement('div', { text: provenanceLines.join('\n'), style: { whiteSpace: 'pre-wrap' } }));
             }
 
-            addHeading('All stored app keys');
+            addHeading(I18n.t('cache.heading.allStoredKeys'));
             if (allKeys.length > 0) {
                 const list = makeElement('div');
                 allKeys.forEach(key => {
                     list.appendChild(makeElement('div', {
-                        text: `• ${key} — ${description[key] || 'App-managed value'}`,
+                        text: `• ${key} — ${description[key] || I18n.t('cache.appManagedValue')}`,
                         style: { marginBottom: '4px' }
                     }));
                 });
                 addBox(list);
             } else {
-                addBox(makeElement('div', { text: 'No app data stored' }));
+                addBox(makeElement('div', { text: I18n.t('cache.noAppData') }));
             }
 
-            addHeading('Raw JSON (location, history and verifications)');
-            let rawText = 'No readable JSON';
+            addHeading(I18n.t('cache.heading.rawJson'));
+            let rawText = I18n.t('cache.noReadableJson');
             try {
                 rawText = JSON.stringify({ location, history, verifications }, null, 2);
             } catch (error) {
-                rawText = 'Could not serialize stored data: ' + (error.message || 'unknown error');
+                rawText = I18n.t('cache.serializeError', error.message || I18n.t('cache.unknownError'));
             }
             const pre = makeElement('pre', {
                 text: rawText,
@@ -1103,6 +1107,10 @@ const UI = (() => {
             document.querySelectorAll('[data-i18n-title]').forEach(el => {
                 const value = I18n.t(el.getAttribute('data-i18n-title'));
                 if (value) el.setAttribute('title', value);
+            });
+            document.querySelectorAll('[data-i18n-aria-label]').forEach(el => {
+                const value = I18n.t(el.getAttribute('data-i18n-aria-label'));
+                if (value) el.setAttribute('aria-label', value);
             });
         },
 
