@@ -96,30 +96,6 @@
                 <div class="location-badge" id="location-display" style="font-size: 0.85rem; padding: 6px 10px; border-radius: 4px; background: color-mix(in srgb, var(--card) 50%, transparent); border: 1px solid var(--border-color, #e0e0e0); text-align: right; flex: 0 1 auto; word-break: break-word;">—</div>
             </div>
             <p id="location-source" style="font-size: 0.8rem; color: var(--subtext); margin: 6px 0 0 0;"></p>
-            <div style="margin-top:8px;">
-                <label for="unit-system-select" style="font-size:0.85rem; font-weight:500;" data-i18n="ui.unitsLabel">Measurement units</label>
-                <select id="unit-system-select" style="margin-left:6px; min-height:44px; max-width:100%;">
-                    <option value="auto" data-i18n="ui.unitsAuto">Automatic (from the selected location)</option>
-                    <option value="metric" data-i18n="ui.unitsMetric">Metric (°C, km/h, mm, cm)</option>
-                    <option value="us" data-i18n="ui.unitsUS">US customary (°F, mph, in)</option>
-                </select>
-            </div>
-            <fieldset id="model-selection" style="margin-top:10px; border:1px solid var(--control-border); border-radius:6px; padding:8px 10px;">
-                <legend style="font-size:0.85rem; font-weight:600;" data-i18n="ui.compareModels">Models to compare</legend>
-                <div style="display:flex; flex-wrap:wrap; gap:8px 12px; align-items:flex-end;">
-                    <div>
-                        <label for="model-a-select" style="font-size:0.85rem; font-weight:500;" data-i18n="ui.modelA">Model A</label>
-                        <select id="model-a-select" aria-describedby="model-selection-help model-selection-status" style="display:block; min-height:44px; max-width:100%; margin-top:4px;"></select>
-                    </div>
-                    <div>
-                        <label for="model-b-select" style="font-size:0.85rem; font-weight:500;" data-i18n="ui.modelB">Model B</label>
-                        <select id="model-b-select" aria-describedby="model-selection-help model-selection-status" style="display:block; min-height:44px; max-width:100%; margin-top:4px;"></select>
-                    </div>
-                    <button id="model-default-btn" class="secondary-btn" type="button" style="margin-top:0; min-height:44px;" data-i18n="ui.useDefaultModels">Use default models</button>
-                </div>
-                <p id="model-selection-help" style="font-size:0.8rem; color:var(--subtext); margin:6px 0 0 0;" data-i18n="ui.modelsHelp">Only two models are requested. GEM Regional is available with Canadian country metadata. GEM Global can fill GEM Regional gaps and is not independent evidence. These model series are not official forecasts.</p>
-                <p id="model-selection-status" role="status" aria-live="polite" hidden style="font-size:0.85rem; color:var(--subtext); margin:6px 0 0 0;"></p>
-            </fieldset>
             <div id="location-actions" style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">
                 <button id="use-device-location-btn" class="secondary-btn" type="button" data-i18n="ui.useDeviceLocation">Use my device location</button>
                 <button id="use-approx-location-btn" class="secondary-btn" type="button" data-i18n="ui.useApproxLocation">Approximate from my IP address</button>
@@ -167,45 +143,6 @@
                 </div>
             </div>
         </section>
-
-        <section id="scoreboard-section" class="card hidden">
-            <div class="card-title">
-                <h2 style="margin:0; font-size:1.1rem;" data-i18n="ui.scoreboard">🏆 Model Scoreboard</h2>
-                <span style="font-size:0.75rem; font-weight:400; color:var(--subtext);"><span data-i18n="ui.winsSince">Wins since</span> <span id="start-date">--</span></span>
-            </div>
-            <div class="scoreboard">
-                <div class="score-box">
-                    <div class="score-val" id="score-a">0</div>
-                    <div class="score-label" id="score-label-a">Model A</div>
-                </div>
-                <div style="align-self:center; color:var(--subtext); font-weight:900;" data-i18n="ui.versus">vs</div>
-                <div class="score-box">
-                    <div class="score-val" id="score-b">0</div>
-                    <div class="score-label" id="score-label-b">Model B</div>
-                </div>
-            </div>
-        </section>
-
-        <section id="reality-check" class="card hidden">
-            <div class="card-title"><h2 style="margin:0; font-size:1.1rem;" data-i18n="ui.yesterday">🔍 Yesterday's Result</h2></div>
-            <div id="reality-content" style="font-size: 0.95rem; line-height: 1.6;"></div>
-            <div id="winner-display"></div>
-        </section>
-
-        <!-- Scenario Badge (appears when in test mode) -->
-        <div id="scenario-badge" style="display: none; background: color-mix(in srgb, #FF9800 15%, transparent); border: 2px solid #FF9800; border-radius: 8px; padding: 12px; margin: 16px 0; color: var(--text); font-size: 0.9rem; justify-content: space-between; align-items: center;"></div>
-
-        <!-- Actions Panel -->
-        <section id="actions-section" class="card hidden">
-            <div class="card-title">
-                <h2 style="margin:0; font-size:1.1rem;">Illustrative actions</h2>
-                <span style="font-size: 0.85rem; color: var(--subtext);">Not official advice</span>
-            </div>
-            <div id="actions-content"></div>
-        </section>
-
-        <!-- Debug Section (only shown when debug=1) -->
-        <section id="debug-section" style="display: none; background: color-mix(in srgb, var(--card) 80%, transparent); border: 1px solid color-mix(in srgb, var(--card) 60%, transparent); border-radius: 8px; padding: 16px; margin: 16px 0; font-family: monospace; font-size: 0.85rem;"></section>
 
         <section class="card" id="todays-forecast" tabindex="-1">
             <div class="card-title">
@@ -305,6 +242,76 @@
                 </details>
             </div>
         </section>
+
+        <section id="forecast-settings" class="card" aria-labelledby="forecast-settings-title">
+            <div class="card-title">
+                <h2 id="forecast-settings-title" style="margin:0;" data-i18n="ui.forecastSettings">Forecast settings</h2>
+            </div>
+            <p data-i18n="ui.forecastSettingsHelp">Change measurement units or the model pair. These controls are kept after the forecast so the forecast comes first.</p>
+            <div style="margin-top:8px;">
+                <label for="unit-system-select" style="font-size:0.85rem; font-weight:500;" data-i18n="ui.unitsLabel">Measurement units</label>
+                <select id="unit-system-select" style="margin-left:6px; min-height:44px; max-width:100%;">
+                    <option value="auto" data-i18n="ui.unitsAuto">Automatic (from the selected location)</option>
+                    <option value="metric" data-i18n="ui.unitsMetric">Metric (°C, km/h, mm, cm)</option>
+                    <option value="us" data-i18n="ui.unitsUS">US customary (°F, mph, in)</option>
+                </select>
+            </div>
+            <fieldset id="model-selection" style="margin-top:10px; border:1px solid var(--control-border); border-radius:6px; padding:8px 10px;">
+                <legend style="font-size:0.85rem; font-weight:600;" data-i18n="ui.compareModels">Models to compare</legend>
+                <div style="display:flex; flex-wrap:wrap; gap:8px 12px; align-items:flex-end;">
+                    <div>
+                        <label for="model-a-select" style="font-size:0.85rem; font-weight:500;" data-i18n="ui.modelA">Model A</label>
+                        <select id="model-a-select" aria-describedby="model-selection-help model-selection-status" style="display:block; min-height:44px; max-width:100%; margin-top:4px;"></select>
+                    </div>
+                    <div>
+                        <label for="model-b-select" style="font-size:0.85rem; font-weight:500;" data-i18n="ui.modelB">Model B</label>
+                        <select id="model-b-select" aria-describedby="model-selection-help model-selection-status" style="display:block; min-height:44px; max-width:100%; margin-top:4px;"></select>
+                    </div>
+                    <button id="model-default-btn" class="secondary-btn" type="button" style="margin-top:0; min-height:44px;" data-i18n="ui.useDefaultModels">Use default models</button>
+                </div>
+                <p id="model-selection-help" style="font-size:0.8rem; color:var(--subtext); margin:6px 0 0 0;" data-i18n="ui.modelsHelp">Only two models are requested. GEM Regional is available with Canadian country metadata. GEM Global can fill GEM Regional gaps and is not independent evidence. These model series are not official forecasts.</p>
+                <p id="model-selection-status" role="status" aria-live="polite" hidden style="font-size:0.85rem; color:var(--subtext); margin:6px 0 0 0;"></p>
+            </fieldset>
+        </section>
+
+        <section id="scoreboard-section" class="card hidden">
+            <div class="card-title">
+                <h2 style="margin:0; font-size:1.1rem;" data-i18n="ui.scoreboard">🏆 Model Scoreboard</h2>
+                <span style="font-size:0.75rem; font-weight:400; color:var(--subtext);"><span data-i18n="ui.winsSince">Wins since</span> <span id="start-date">--</span></span>
+            </div>
+            <div class="scoreboard">
+                <div class="score-box">
+                    <div class="score-val" id="score-a">0</div>
+                    <div class="score-label" id="score-label-a">Model A</div>
+                </div>
+                <div style="align-self:center; color:var(--subtext); font-weight:900;" data-i18n="ui.versus">vs</div>
+                <div class="score-box">
+                    <div class="score-val" id="score-b">0</div>
+                    <div class="score-label" id="score-label-b">Model B</div>
+                </div>
+            </div>
+        </section>
+
+        <section id="reality-check" class="card hidden">
+            <div class="card-title"><h2 style="margin:0; font-size:1.1rem;" data-i18n="ui.yesterday">🔍 Yesterday's Result</h2></div>
+            <div id="reality-content" style="font-size: 0.95rem; line-height: 1.6;"></div>
+            <div id="winner-display"></div>
+        </section>
+
+        <!-- Scenario Badge (appears when in test mode) -->
+        <div id="scenario-badge" style="display: none; background: color-mix(in srgb, #FF9800 15%, transparent); border: 2px solid #FF9800; border-radius: 8px; padding: 12px; margin: 16px 0; color: var(--text); font-size: 0.9rem; justify-content: space-between; align-items: center;"></div>
+
+        <!-- Actions Panel -->
+        <section id="actions-section" class="card hidden">
+            <div class="card-title">
+                <h2 style="margin:0; font-size:1.1rem;">Illustrative actions</h2>
+                <span style="font-size: 0.85rem; color: var(--subtext);">Not official advice</span>
+            </div>
+            <div id="actions-content"></div>
+        </section>
+
+        <!-- Debug Section (only shown when debug=1) -->
+        <section id="debug-section" style="display: none; background: color-mix(in srgb, var(--card) 80%, transparent); border: 1px solid color-mix(in srgb, var(--card) 60%, transparent); border-radius: 8px; padding: 16px; margin: 16px 0; font-family: monospace; font-size: 0.85rem;"></section>
 
         <section id="historical-normals-section" class="card hidden">
             <div class="card-title"><h2 style="margin:0; font-size:1.1rem;">📈 <span data-i18n="ui.historicalNormals">Historical Averages (Last 10 Years)</span></h2></div>

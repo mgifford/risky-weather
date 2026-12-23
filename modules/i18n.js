@@ -437,6 +437,9 @@ const I18n = (() => {
             "learning.cat": "Climate Action Tracker",
             "learning.unknown": "That learning module is not available. Choose one from the list.",
 
+            "ui.forecastSettings": "Forecast settings",
+            "ui.forecastSettingsHelp": "Change measurement units or the model pair. These controls are kept after the forecast so the forecast comes first.",
+
         },
         fr: {
             // Messages d'état
@@ -864,6 +867,9 @@ const I18n = (() => {
             "learning.rss": "Nouvelles climatiques",
             "learning.cat": "Climate Action Tracker",
             "learning.unknown": "Ce module d\u2019apprentissage n\u2019est pas disponible. Choisissez-en un dans la liste.",
+
+            "ui.forecastSettings": "Param\u00e8tres des pr\u00e9visions",
+            "ui.forecastSettingsHelp": "Modifiez les unit\u00e9s de mesure ou la paire de mod\u00e8les. Ces r\u00e9glages se trouvent apr\u00e8s les pr\u00e9visions pour que celles-ci viennent en premier.",
 
         }
     };

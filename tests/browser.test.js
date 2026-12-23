@@ -1417,3 +1417,39 @@ test('skip link reaches the forecast and learning-module choices preserve the cu
   await page.waitForFunction(() => document.activeElement.id === 'todays-forecast');
   assert.equal(await page.evaluate(() => location.hash), '#todays-forecast');
 });
+
+test('forecast-first order: current conditions and forecast precede verification and the relocated settings', async t => {
+  const { server, port } = await startStaticServer();
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); server.close(); });
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await context.newPage();
+  await installRoutes(page);
+  await page.goto(`http://127.0.0.1:${port}${PREFIX}?lat=51.5074&lon=-0.1278&blocks=education`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+
+  const order = await page.evaluate(() => {
+    const element = id => document.getElementById(id);
+    const follows = (first, second) => Boolean(element(first).compareDocumentPosition(element(second)) & Node.DOCUMENT_POSITION_FOLLOWING);
+    return {
+      currentBeforeToday: follows('current-conditions', 'todays-forecast'),
+      todayBeforeSeven: follows('todays-forecast', 'seven-day'),
+      sevenBeforeSettings: follows('seven-day', 'forecast-settings'),
+      settingsBeforeVerification: follows('forecast-settings', 'scoreboard-section'),
+      searchBeforeForecast: follows('city-search-input', 'todays-forecast'),
+      heading: element('forecast-settings-title').textContent,
+      labelledBy: element('forecast-settings').getAttribute('aria-labelledby'),
+      unitVisible: element('unit-system-select').getClientRects().length > 0,
+      modelsVisible: element('model-a-select').getClientRects().length > 0 && element('model-b-select').getClientRects().length > 0
+    };
+  });
+  assert.equal(order.currentBeforeToday, true);
+  assert.equal(order.todayBeforeSeven, true);
+  assert.equal(order.sevenBeforeSettings, true);
+  assert.equal(order.settingsBeforeVerification, true);
+  assert.equal(order.searchBeforeForecast, true);
+  assert.equal(order.heading, 'Forecast settings');
+  assert.equal(order.labelledBy, 'forecast-settings-title');
+  assert.equal(order.unitVisible, true);
+  assert.equal(order.modelsVisible, true);
+});
