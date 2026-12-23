@@ -16,6 +16,16 @@ const App = (() => {
     let activeRequestId = 0;
     let activeAbortController = null;
     const loadedBlockScripts = new Set();
+    const learningSections = [
+        { id: 'education-section', blockId: 'education', labelKey: 'learning.education', weight: 1.0, script: 'modules/education.js', init: () => Education.render('education-section') },
+        { id: 'stripes-section', blockId: 'stripes', labelKey: 'learning.stripes', weight: 0.5, script: 'modules/stripes.js', css: 'modules/stripes.css', init: ctx => Stripes.render('stripes-section', ctx.lat, ctx.lon) },
+        { id: 'carbon-section', blockId: 'carbon', labelKey: 'learning.carbon', weight: 1.0, script: 'modules/carbon.js', init: () => Carbon.render('carbon-section') },
+        { id: 'carbon-live-section', blockId: 'carbon-live', labelKey: 'learning.carbonLive', weight: 1.0, script: 'modules/carbon_live.js', init: () => CarbonLive.render('carbon-live-section') },
+        { id: 'warming-section', blockId: 'warming', labelKey: 'learning.warming', weight: 1.0, script: 'modules/warming.js', init: () => Warming.render('warming-section') },
+        { id: 'emissions-section', blockId: 'emissions', labelKey: 'learning.emissions', weight: 1.0, script: 'modules/emissions.js', init: () => Emissions.render('emissions-section') },
+        { id: 'rss-section', blockId: 'rss', labelKey: 'learning.rss', weight: 1.0, script: 'modules/rss.js', init: () => RSS.render('rss-section') },
+        { id: 'cat-section', blockId: 'cat', labelKey: 'learning.cat', weight: 1.0, script: 'modules/cat.js', init: ctx => CAT.render('cat-section', ctx.country) }
+    ];
 
     function historyContext() {
         if (!currentSelection || !currentConfig) return null;
@@ -52,6 +62,7 @@ const App = (() => {
         // Localization is now synced; expose the language control.
         UI.updateLanguageToggle(false);
         UI.onLanguageToggle(toggleLanguage);
+        renderLearningModuleNav();
         initializeShareMenu();
 
         // Manual city search works without location permission or an IP lookup.
@@ -250,6 +261,7 @@ const App = (() => {
                 console.warn('Could not update action text for display units:', error);
             }
         }
+        renderLearningModuleNav();
         Promise.resolve(UI.renderBattleHistory(historyContext()))
             .then(() => {
                 const summary = Battles.getSummary();
@@ -414,58 +426,7 @@ const App = (() => {
         
         container.innerHTML = ''; // Clear existing
 
-        // Define available sections with weights (higher = more likely)
-        const availableSections = [
-            {
-                id: 'education-section',
-                weight: 1.0,
-                script: 'modules/education.js',
-                init: () => Education.render('education-section')
-            },
-            {
-                id: 'stripes-section',
-                weight: 0.5, // Lower weight due to heavy API call
-                script: 'modules/stripes.js',
-                css: 'modules/stripes.css',
-                init: () => Stripes.render('stripes-section', lat, lon)
-            },
-            {
-                id: 'carbon-section',
-                weight: 1.0,
-                script: 'modules/carbon.js',
-                init: () => Carbon.render('carbon-section')
-            },
-            {
-                id: 'carbon-live-section',
-                weight: 1.0,
-                script: 'modules/carbon_live.js',
-                init: () => CarbonLive.render('carbon-live-section')
-            },
-            {
-                id: 'warming-section',
-                weight: 1.0,
-                script: 'modules/warming.js',
-                init: () => Warming.render('warming-section')
-            },
-            {
-                id: 'emissions-section',
-                weight: 1.0,
-                script: 'modules/emissions.js',
-                init: () => Emissions.render('emissions-section')
-            },
-            {
-                id: 'rss-section',
-                weight: 1.0,
-                script: 'modules/rss.js',
-                init: () => RSS.render('rss-section')
-            },
-            {
-                id: 'cat-section',
-                weight: 1.0,
-                script: 'modules/cat.js',
-                init: () => CAT.render('cat-section', country)
-            }
-        ];
+        // Use the shared block registry above; the chooser reads the same list.
 
         // Check for URL override
         const params = new URLSearchParams(window.location.search);
@@ -476,8 +437,8 @@ const App = (() => {
         if (blocksParam) {
             // URL Override Mode - Pick the first valid one
             const requestedId = blocksParam.split(',')[0].trim().toLowerCase();
-            selectedSection = availableSections.find(s => 
-                s.id.replace('-section', '') === requestedId || s.id === requestedId
+            selectedSection = learningSections.find(section =>
+                section.blockId === requestedId || section.id === requestedId
             );
         } else {
             // Weighted Random Selection
@@ -489,10 +450,10 @@ const App = (() => {
             // Pick random number between 0 and total
             // Find corresponding section
             
-            const totalWeight = availableSections.reduce((sum, s) => sum + s.weight, 0);
+            const totalWeight = learningSections.reduce((sum, s) => sum + s.weight, 0);
             let random = Math.random() * totalWeight;
             
-            for (const section of availableSections) {
+            for (const section of learningSections) {
                 if (random < section.weight) {
                     selectedSection = section;
                     break;
@@ -500,6 +461,8 @@ const App = (() => {
                 random -= section.weight;
             }
         }
+
+        renderLearningModuleNav(selectedSection ? selectedSection.blockId : null);
 
         if (selectedSection) {
             console.log(`Loading random section: ${selectedSection.id}`);
@@ -519,7 +482,7 @@ const App = (() => {
                 await loadScript(selectedSection.script);
                 // Initialize
                 if (selectedSection.init) {
-                    selectedSection.init();
+                    selectedSection.init({ lat, lon, country });
                 }
             } catch (e) {
                 console.error(`Failed to load section ${selectedSection.id}:`, e);
@@ -1118,6 +1081,39 @@ const App = (() => {
         });
         if (result && !result.officialUrl) result.officialUrl = result.sourceUrl || null;
         UI.renderAlerts(result);
+    }
+
+    /**
+     * Render explicit, stable links to every learning/climate module. Each
+     * link preserves the current location, model, unit, language and block
+     * query parameters and changes only blocks. Nothing loads until chosen.
+     */
+    function renderLearningModuleNav(selectedBlockId = null) {
+        const list = document.getElementById('learning-module-list');
+        if (!list) return;
+        const params = new URLSearchParams(window.location.search);
+        const rawParam = params.get('blocks');
+        const requestedId = rawParam ? rawParam.split(',')[0].trim().toLowerCase() : null;
+        const requestedSection = requestedId
+            ? learningSections.find(section => section.blockId === requestedId || section.id === requestedId)
+            : null;
+        const currentBlock = selectedBlockId || (requestedSection && requestedSection.blockId) || null;
+
+        list.textContent = '';
+        learningSections.forEach(section => {
+            const item = document.createElement('li');
+            const link = document.createElement('a');
+            const nextParams = new URLSearchParams(window.location.search);
+            nextParams.set('blocks', section.blockId);
+            link.href = `${window.location.pathname}?${nextParams.toString()}`;
+            link.textContent = I18n.t(section.labelKey);
+            if (section.blockId === currentBlock) link.setAttribute('aria-current', 'true');
+            item.appendChild(link);
+            list.appendChild(item);
+        });
+
+        const status = document.getElementById('learning-module-status');
+        if (status) status.textContent = rawParam && !requestedSection ? I18n.t('learning.unknown') : '';
     }
 
     return {

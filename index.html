@@ -56,6 +56,8 @@
 </head>
 <body>
 
+    <a class="skip-link" href="#todays-forecast" data-i18n="ui.skipToForecast">Skip to forecast</a>
+
     <header>
         <div style="display: flex; justify-content: space-between; align-items: flex-start;">
             <div style="flex: 1;">
@@ -205,7 +207,7 @@
         <!-- Debug Section (only shown when debug=1) -->
         <section id="debug-section" style="display: none; background: color-mix(in srgb, var(--card) 80%, transparent); border: 1px solid color-mix(in srgb, var(--card) 60%, transparent); border-radius: 8px; padding: 16px; margin: 16px 0; font-family: monospace; font-size: 0.85rem;"></section>
 
-        <section class="card" id="todays-forecast">
+        <section class="card" id="todays-forecast" tabindex="-1">
             <div class="card-title">
                 <a href="#todays-forecast" style="text-decoration: none; color: inherit;">
                     <h2 style="margin:0;" data-i18n="ui.today">📊 Today's Forecast</h2>
@@ -332,6 +334,17 @@
                 </a>
             </div>
             <div id="history-content" style="font-size: 0.9rem; color: var(--text);"></div>
+        </section>
+
+        <section id="learning-modules" class="card" aria-labelledby="learning-modules-title">
+            <div class="card-title">
+                <h2 id="learning-modules-title" style="margin:0;" data-i18n="learning.title">Explore learning modules</h2>
+            </div>
+            <p data-i18n="learning.intro">Choose a module to load. Links keep your current location, model pair, units and language. Only the selected module loads after the forecast.</p>
+            <nav aria-labelledby="learning-modules-title">
+                <ul id="learning-module-list" style="line-height:1.8; margin:8px 0;"></ul>
+            </nav>
+            <p id="learning-module-status" role="status" aria-live="polite" style="font-size:0.85rem; color:var(--subtext); margin:8px 0 0 0;"></p>
         </section>
 
         <!-- Random Sections Container -->

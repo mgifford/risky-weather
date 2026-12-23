@@ -1348,3 +1348,52 @@ test('reset confirmation cancel preserves data and focus; accepting clears app d
   assert.equal(afterReset.theme, 'dark');
   assert.equal(afterReset.language, 'en');
 });
+
+test('skip link reaches the forecast and learning-module choices preserve the current URL state', async t => {
+  const { server, port } = await startStaticServer();
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); server.close(); });
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await context.newPage();
+  await installRoutes(page);
+  const base = `http://127.0.0.1:${port}${PREFIX}`;
+  await page.goto(`${base}?lat=51.5074&lon=-0.1278&city=London&cc=GB&lang=fr&blocks=education`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+  await page.waitForFunction(() => document.querySelectorAll('#learning-module-list a').length === 8);
+
+  const links = await page.$$eval('#learning-module-list a', anchors => anchors.map(anchor => ({
+    text: anchor.textContent,
+    href: anchor.getAttribute('href'),
+    current: anchor.getAttribute('aria-current')
+  })));
+  assert.equal(links.length, 8);
+  const expectedIds = ['education', 'stripes', 'carbon', 'carbon-live', 'warming', 'emissions', 'rss', 'cat'];
+  const liveParams = new URLSearchParams(await page.evaluate(() => location.search));
+  expectedIds.forEach((id, index) => {
+    const href = new URL(links[index].href, `${base}/`);
+    assert.equal(href.searchParams.get('blocks'), id);
+    for (const key of ['lat', 'lon', 'city', 'cc', 'lang']) {
+      assert.equal(href.searchParams.get(key), liveParams.get(key), `${key} preserved for ${id}`);
+    }
+  });
+  assert.equal(liveParams.get('lang'), 'fr');
+  assert.equal(links.filter(link => link.current === 'true').length, 1);
+  assert.equal(links[0].current, 'true');
+  assert.match(links[0].text, /probabilité/i);
+
+  await page.goto(`${base}?lat=51.5074&lon=-0.1278&lang=en&blocks=not-a-real-module`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+  await page.waitForFunction(() => document.querySelectorAll('#learning-module-list a').length === 8);
+  assert.equal(await page.textContent('#learning-module-status'), 'That learning module is not available. Choose one from the list.');
+  assert.equal(await page.locator('#learning-module-list a[aria-current="true"]').count(), 0);
+  assert.equal(await page.locator('#education-section, #stripes-section, #carbon-section, #warming-section, #emissions-section, #rss-section, #cat-section').count(), 0);
+
+  await page.goto(`${base}?lat=51.5074&lon=-0.1278&lang=en&blocks=education`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement.className), 'skip-link');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Skip to forecast');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.activeElement.id === 'todays-forecast');
+  assert.equal(await page.evaluate(() => location.hash), '#todays-forecast');
+});
