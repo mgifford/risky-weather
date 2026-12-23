@@ -16,6 +16,8 @@ const App = (() => {
     let activeRequestId = 0;
     let activeAbortController = null;
     const loadedBlockScripts = new Set();
+    let activeLearningBlock = null;
+    let learningRenderToken = 0;
     const learningSections = [
         { id: 'education-section', blockId: 'education', labelKey: 'learning.education', weight: 1.0, script: 'modules/education.js', init: () => Education.render('education-section') },
         { id: 'stripes-section', blockId: 'stripes', labelKey: 'learning.stripes', weight: 0.5, script: 'modules/stripes.js', css: 'modules/stripes.css', init: ctx => Stripes.render('stripes-section', ctx.lat, ctx.lon) },
@@ -63,6 +65,8 @@ const App = (() => {
         UI.updateLanguageToggle(false);
         UI.onLanguageToggle(toggleLanguage);
         renderLearningModuleNav();
+        const learningList = document.getElementById('learning-module-list');
+        if (learningList) learningList.addEventListener('click', onLearningModuleClick);
         initializeShareMenu();
 
         // Manual city search works without location permission or an IP lookup.
@@ -414,6 +418,18 @@ const App = (() => {
         document.head.appendChild(link);
     }
 
+    function destroyLearningBlock(section) {
+        if (!section) return;
+        const owners = {
+            carbon: typeof Carbon !== 'undefined' ? Carbon : null,
+            'carbon-live': typeof CarbonLive !== 'undefined' ? CarbonLive : null,
+            warming: typeof Warming !== 'undefined' ? Warming : null,
+            emissions: typeof Emissions !== 'undefined' ? Emissions : null
+        };
+        const owner = owners[section.blockId];
+        if (owner && typeof owner.destroy === 'function') owner.destroy();
+    }
+
     /**
      * Render random sections (Education, Stripes, Carbon, RSS, CAT)
      * Supports URL override via ?blocks=...
@@ -423,7 +439,10 @@ const App = (() => {
     async function renderRandomSections(lat, lon, country) {
         const container = document.getElementById('random-sections');
         if (!container) return;
-        
+
+        const renderToken = ++learningRenderToken;
+        destroyLearningBlock(activeLearningBlock);
+        activeLearningBlock = null;
         container.innerHTML = ''; // Clear existing
 
         // Use the shared block registry above; the chooser reads the same list.
@@ -462,6 +481,7 @@ const App = (() => {
             }
         }
 
+        activeLearningBlock = selectedSection;
         renderLearningModuleNav(selectedSection ? selectedSection.blockId : null);
 
         if (selectedSection) {
@@ -480,6 +500,7 @@ const App = (() => {
 
             try {
                 await loadScript(selectedSection.script);
+                if (renderToken !== learningRenderToken) return;
                 // Initialize
                 if (selectedSection.init) {
                     selectedSection.init({ lat, lon, country });
@@ -1107,6 +1128,7 @@ const App = (() => {
             nextParams.set('blocks', section.blockId);
             link.href = `${window.location.pathname}?${nextParams.toString()}`;
             link.textContent = I18n.t(section.labelKey);
+            link.dataset.learningBlock = section.blockId;
             if (section.blockId === currentBlock) link.setAttribute('aria-current', 'true');
             item.appendChild(link);
             list.appendChild(item);
@@ -1114,6 +1136,22 @@ const App = (() => {
 
         const status = document.getElementById('learning-module-status');
         if (status) status.textContent = rawParam && !requestedSection ? I18n.t('learning.unknown') : '';
+    }
+
+    /**
+     * Switch learning blocks without reloading the forecast. Modified-click
+     * activation keeps native anchor behavior for opening/copying the URL.
+     */
+    function onLearningModuleClick(event) {
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        const link = event.target && event.target.closest ? event.target.closest('a[data-learning-block]') : null;
+        if (!link || !currentSelection) return;
+        event.preventDefault();
+        const params = new URLSearchParams(window.location.search);
+        params.set('blocks', link.dataset.learningBlock);
+        window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}${window.location.hash}`);
+        renderRandomSections(currentSelection.lat, currentSelection.lon, currentSelection.countryCode)
+            .catch(error => console.warn('Could not switch learning module:', error));
     }
 
     return {

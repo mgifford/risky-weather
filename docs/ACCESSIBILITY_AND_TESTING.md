@@ -43,6 +43,8 @@ A reset-confirmation browser fixture records the native confirm dialog: cancelli
 
 The 2R2 browser fixture exercises the skip link (first Tab, Enter, forecast focus and hash) and the explicit learning-module chooser: eight stable `?blocks=` links, preservation of the current normalized location/language/model query, one current-link state, and a clear unknown-module message with no block loaded.
 
+The same fixture clicks the warming-module link after education has loaded and checks that only the block changes: the forecast request count, page state and history length stay unchanged, the old block is removed, and `aria-current` moves. Timer-based climate blocks are destroyed before replacement.
+
 Automation catches only a subset of accessibility issues. It does not test:
 
 - keyboard operation and logical focus order through all controls,

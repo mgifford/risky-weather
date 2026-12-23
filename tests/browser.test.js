@@ -1355,6 +1355,13 @@ test('skip link reaches the forecast and learning-module choices preserve the cu
   t.after(async () => { await browser.close(); server.close(); });
   const context = await browser.newContext({ serviceWorkers: 'block' });
   const page = await context.newPage();
+  const forecastRequests = [];
+  page.on('request', request => {
+    try {
+      const url = new URL(request.url());
+      if (url.hostname === 'api.open-meteo.com' && url.pathname.includes('/v1/forecast') && url.searchParams.has('daily')) forecastRequests.push(url.href);
+    } catch (error) {}
+  });
   await installRoutes(page);
   const base = `http://127.0.0.1:${port}${PREFIX}`;
   await page.goto(`${base}?lat=51.5074&lon=-0.1278&city=London&cc=GB&lang=fr&blocks=education`, { waitUntil: 'domcontentloaded' });
@@ -1380,6 +1387,19 @@ test('skip link reaches the forecast and learning-module choices preserve the cu
   assert.equal(links.filter(link => link.current === 'true').length, 1);
   assert.equal(links[0].current, 'true');
   assert.match(links[0].text, /probabilité/i);
+
+  await page.waitForSelector('#education-section #lesson-title');
+  const forecastRequestsBeforeSwitch = forecastRequests.length;
+  const historyLengthBeforeSwitch = await page.evaluate(() => history.length);
+  await page.evaluate(() => { window.__inPlaceSwitchMarker = 'preserved'; });
+  await page.click('#learning-module-list a[data-learning-block="warming"]');
+  await page.waitForFunction(() => new URLSearchParams(location.search).get('blocks') === 'warming' && Boolean(document.querySelector('#warming-section #warming-summary')));
+  assert.equal(forecastRequests.length, forecastRequestsBeforeSwitch, 'in-place block switch must not refetch the forecast');
+  assert.equal(await page.evaluate(() => window.__inPlaceSwitchMarker), 'preserved');
+  assert.equal(await page.evaluate(() => history.length), historyLengthBeforeSwitch);
+  assert.equal(await page.locator('#education-section').count(), 0);
+  assert.equal(await page.locator('#learning-module-list a[aria-current="true"]').count(), 1);
+  assert.equal(await page.locator('#learning-module-list a[data-learning-block="warming"]').getAttribute('aria-current'), 'true');
 
   await page.goto(`${base}?lat=51.5074&lon=-0.1278&lang=en&blocks=not-a-real-module`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
