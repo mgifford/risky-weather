@@ -124,6 +124,13 @@ markers, scenario mode and data-freshness accents. The previous orange was
 (about 6.03:1 light and 8.64:1 dark). Decorative gold (`#FFD700`) and
 intentional data/category colours remain outside this text token migration.
 
+The dark/forced-colors axe pass found the selected theme button retained its
+dark author colours in forced-colors mode. The pressed state now uses the
+system `Highlight` and `HighlightText` colours so it remains distinguishable
+without relying on the theme palette. The deterministic axe fixture now runs
+in light, dark and forced-colors media states; this does not replace manual
+forced-colors visual review.
+
 ## Remaining 2A work
 
 This slice adds the core tokens, theme preference, focus token, media
