@@ -424,6 +424,19 @@ const I18n = (() => {
             "tooltip.close": "{0} and {1} are close on these measures{2}. Agreement between model outputs does not confirm accuracy: models can share inputs, assumptions and errors.",
             "weather.unknown": "Unknown",
 
+            "ui.skipToForecast": "Skip to forecast",
+            "learning.title": "Explore learning modules",
+            "learning.intro": "Choose a module to load. Links keep your current location, model pair, units and language. Only the selected module loads after the forecast.",
+            "learning.education": "Probability lesson",
+            "learning.stripes": "Local warming stripes",
+            "learning.carbon": "Illustrative carbon budget",
+            "learning.carbonLive": "Illustrative live carbon budget",
+            "learning.warming": "Illustrative warming",
+            "learning.emissions": "Illustrative emissions",
+            "learning.rss": "Climate news",
+            "learning.cat": "Climate Action Tracker",
+            "learning.unknown": "That learning module is not available. Choose one from the list.",
+
         },
         fr: {
             // Messages d'état
@@ -838,6 +851,19 @@ const I18n = (() => {
             "tooltip.rainModerate": "Les sorties de probabilit\u00e9 horaire maximale de pr\u00e9cipitations de {0} et {1} diff\u00e8rent de {2} points de pourcentage{3}. C\u2019est une dispersion mod\u00e9r\u00e9e entre ces probabilit\u00e9s.",
             "tooltip.close": "{0} et {1} sont proches pour ces mesures{2}. Un accord entre les sorties de mod\u00e8les ne confirme pas l\u2019exactitude : les mod\u00e8les peuvent partager des donn\u00e9es, des hypoth\u00e8ses et des erreurs.",
             "weather.unknown": "Inconnu",
+
+            "ui.skipToForecast": "Aller aux pr\u00e9visions",
+            "learning.title": "Explorer les modules d\u2019apprentissage",
+            "learning.intro": "Choisissez un module \u00e0 charger. Les liens conservent votre emplacement, votre paire de mod\u00e8les, vos unit\u00e9s et votre langue actuels. Seul le module choisi se charge apr\u00e8s les pr\u00e9visions.",
+            "learning.education": "Le\u00e7on sur les probabilit\u00e9s",
+            "learning.stripes": "Bandes de r\u00e9chauffement locales",
+            "learning.carbon": "Budget carbone illustratif",
+            "learning.carbonLive": "Budget carbone illustratif en direct",
+            "learning.warming": "R\u00e9chauffement illustratif",
+            "learning.emissions": "\u00c9missions illustratives",
+            "learning.rss": "Nouvelles climatiques",
+            "learning.cat": "Climate Action Tracker",
+            "learning.unknown": "Ce module d\u2019apprentissage n\u2019est pas disponible. Choisissez-en un dans la liste.",
 
         }
     };

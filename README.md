@@ -37,7 +37,10 @@ There is no build step, server application, account or API key.
 - One optional climate-context block per visit: education lesson, warming
   stripes, carbon-budget illustration, cumulative emissions illustration,
   warming illustration, climate news, or Climate Action Tracker. Optional
-  blocks fail without blocking the forecast.
+  blocks fail without blocking the forecast. After the forecast, an explicit
+  chooser links to every module with its stable `?blocks=` URL while keeping
+  the current location, model, unit and language parameters. A skip link at
+  the top moves keyboard focus directly to the forecast.
 - Environment Canada alert states with an official link, or a clear
   unavailable/unsupported state.
 - A verification panel with per-metric, per-lead-time mean absolute errors on

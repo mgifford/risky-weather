@@ -41,6 +41,8 @@ A further projection-page language fixture checks the in-place French result tra
 
 A reset-confirmation browser fixture records the native confirm dialog: cancelling preserves location/history and focus on the reset button; accepting clears app-owned data and URL location parameters while retaining theme and language preferences.
 
+The 2R2 browser fixture exercises the skip link (first Tab, Enter, forecast focus and hash) and the explicit learning-module chooser: eight stable `?blocks=` links, preservation of the current normalized location/language/model query, one current-link state, and a clear unknown-module message with no block loaded.
+
 Automation catches only a subset of accessibility issues. It does not test:
 
 - keyboard operation and logical focus order through all controls,
