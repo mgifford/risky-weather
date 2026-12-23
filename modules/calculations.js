@@ -4,6 +4,14 @@
  */
 
 const Calculations = (() => {
+    function tr(key, fallback, ...args) {
+        if (typeof I18n !== 'undefined') {
+            const translated = I18n.t(key, ...args);
+            if (translated && translated !== key) return translated;
+        }
+        return args.reduce((text, value, index) => text.replaceAll(`{${index}}`, String(value)), fallback);
+    }
+
     return {
         // Format temperature value
         formatTemp(value) {
@@ -13,7 +21,7 @@ const Calculations = (() => {
 
         // Format precipitation probability
         formatRain(value) {
-            return value !== null ? `Max ${value}% hourly precipitation probability` : 'N/A';
+            return value !== null ? tr('unit.rainRisk', 'Max {0}% hourly precipitation probability', value) : 'N/A';
         },
 
         // Determine rain pill CSS class
@@ -151,10 +159,10 @@ const Calculations = (() => {
 
         // Text label so meaning never depends on colour or emoji alone.
         getUncertaintyLabel(level) {
-            if (level === 'high') return 'large model spread';
-            if (level === 'medium') return 'moderate model spread';
-            if (level === 'low') return 'small model spread';
-            return 'not comparable';
+            if (level === 'high') return tr('table.uncertainty.high', 'large model spread');
+            if (level === 'medium') return tr('table.uncertainty.medium', 'moderate model spread');
+            if (level === 'low') return tr('table.uncertainty.low', 'small model spread');
+            return tr('table.uncertainty.unknown', 'not comparable');
         },
 
         // Generate an explanation of the provider's maximum-hourly probability.
@@ -163,10 +171,10 @@ const Calculations = (() => {
         // ensemble. The daily value is the maximum of those hourly values.
         getProbabilityTooltip(probability) {
             if (probability === null || probability === undefined || !Number.isFinite(Number(probability))) {
-                return 'Maximum hourly precipitation probability unavailable.';
+                return tr('tooltip.probabilityUnavailable', 'Maximum hourly precipitation probability unavailable.');
             }
             const p = Number(probability);
-            return `${p}% is the maximum hourly precipitation probability for this local day. Open-Meteo defines an hourly probability as the chance that more than 0.1 mm of precipitation falls in the preceding hour, estimated from an ensemble of simulations. The daily value is the highest hourly value, not the probability that precipitation occurs at some point during the day. If forecasts of that same hourly event were well calibrated, about ${p} in 100 comparable forecasts would be expected to be followed by that event. It is not a guarantee.`;
+            return tr('tooltip.probabilityExplanation', '{0}% is the maximum hourly precipitation probability for this local day. Open-Meteo defines an hourly probability as the chance that more than 0.1 mm of precipitation falls in the preceding hour, estimated from an ensemble of simulations. The daily value is the highest hourly value, not the probability that precipitation occurs at some point during the day. If forecasts of that same hourly event were well calibrated, about {0} in 100 comparable forecasts would be expected to be followed by that event. It is not a guarantee.', p);
         },
 
         // Generate an explanation of model spread. Percentage POINTS (not
@@ -174,30 +182,30 @@ const Calculations = (() => {
         getDisagreementTooltip(tempDiff, rainDiff, context = {}) {
             const modelA = context.modelAName || 'Model A';
             const modelB = context.modelBName || 'Model B';
-            const horizon = context.horizon ? ` for ${context.horizon}` : '';
+            const horizon = context.horizon ? tr('tooltip.horizon', ' for {0}', context.horizon) : '';
             const tempDiffText = typeof Units !== 'undefined'
                 ? Units.formatTempDelta(tempDiff, 1)
                 : `${tempDiff.toFixed(1)}°C`;
             const parts = [];
 
             if (tempDiff === null) {
-                parts.push(`Maximum temperature comparison${horizon} is unavailable because at least one model value is missing.`);
+                parts.push(tr('tooltip.tempMissing', 'Maximum temperature comparison{0} is unavailable because at least one model value is missing.', horizon));
             } else if (tempDiff > 5) {
-                parts.push(`The maximum temperature outputs of ${modelA} and ${modelB} differ by ${tempDiffText}${horizon}. That is a large spread between two model outputs, not a probability or a confidence rating.`);
+                parts.push(tr('tooltip.tempLarge', 'The maximum temperature outputs of {0} and {1} differ by {2}{3}. That is a large spread between two model outputs, not a probability or a confidence rating.', modelA, modelB, tempDiffText, horizon));
             } else if (tempDiff > 2) {
-                parts.push(`The maximum temperature outputs of ${modelA} and ${modelB} differ by ${tempDiffText}${horizon}. That is a moderate spread between two model outputs, not a confidence rating.`);
+                parts.push(tr('tooltip.tempModerate', 'The maximum temperature outputs of {0} and {1} differ by {2}{3}. That is a moderate spread between two model outputs, not a confidence rating.', modelA, modelB, tempDiffText, horizon));
             }
 
             if (rainDiff === null) {
-                parts.push(`The maximum hourly precipitation probability comparison${horizon} is unavailable because at least one model value is missing.`);
+                parts.push(tr('tooltip.rainMissing', 'The maximum hourly precipitation probability comparison{0} is unavailable because at least one model value is missing.', horizon));
             } else if (rainDiff > 30) {
-                parts.push(`The maximum hourly precipitation probability outputs of ${modelA} and ${modelB} differ by ${rainDiff} percentage points${horizon}. That is a large spread in those probabilities, not a guarantee that one model is right.`);
+                parts.push(tr('tooltip.rainLarge', 'The maximum hourly precipitation probability outputs of {0} and {1} differ by {2} percentage points{3}. That is a large spread in those probabilities, not a guarantee that one model is right.', modelA, modelB, rainDiff, horizon));
             } else if (rainDiff > 15) {
-                parts.push(`The maximum hourly precipitation probability outputs of ${modelA} and ${modelB} differ by ${rainDiff} percentage points${horizon}. That is a moderate spread in those probabilities.`);
+                parts.push(tr('tooltip.rainModerate', 'The maximum hourly precipitation probability outputs of {0} and {1} differ by {2} percentage points{3}. That is a moderate spread in those probabilities.', modelA, modelB, rainDiff, horizon));
             }
 
             if (parts.length === 0) {
-                return `${modelA} and ${modelB} are close on these measures${horizon}. Agreement between model outputs does not confirm accuracy: models can share inputs, assumptions and errors.`;
+                return tr('tooltip.close', '{0} and {1} are close on these measures{2}. Agreement between model outputs does not confirm accuracy: models can share inputs, assumptions and errors.', modelA, modelB, horizon);
             }
 
             return parts.join(' ');
@@ -220,19 +228,19 @@ const Calculations = (() => {
 
         // Get weather description based on WMO weather code
         getWeatherDescription(code) {
-            if (code === null || code === undefined) return 'Unknown';
-            if (code === 0) return 'Clear';
-            if (code === 1) return 'Mainly Clear';
-            if (code === 2) return 'Partly Cloudy';
-            if (code === 3) return 'Overcast';
-            if (code <= 48) return 'Foggy';
-            if (code <= 57) return 'Drizzle';
-            if (code <= 67) return 'Rain';
-            if (code <= 77) return 'Snow';
-            if (code <= 82) return 'Rain Showers';
-            if (code <= 86) return 'Snow Showers';
-            if (code <= 99) return 'Thunderstorm';
-            return 'Unknown';
+            if (code === null || code === undefined) return tr('weather.unknown', 'Unknown');
+            if (code === 0) return tr('weather.clear', 'Clear');
+            if (code === 1) return tr('weather.mainlyClear', 'Mainly Clear');
+            if (code === 2) return tr('weather.partlyCloudy', 'Partly Cloudy');
+            if (code === 3) return tr('weather.overcast', 'Overcast');
+            if (code <= 48) return tr('weather.foggy', 'Foggy');
+            if (code <= 57) return tr('weather.drizzle', 'Drizzle');
+            if (code <= 67) return tr('weather.rain', 'Rain');
+            if (code <= 77) return tr('weather.snow', 'Snow');
+            if (code <= 82) return tr('weather.rainShowers', 'Rain Showers');
+            if (code <= 86) return tr('weather.snowShowers', 'Snow Showers');
+            if (code <= 99) return tr('weather.thunderstorm', 'Thunderstorm');
+            return tr('weather.unknown', 'Unknown');
         },
 
         // Check if wind speed is extreme
@@ -272,7 +280,7 @@ const Calculations = (() => {
                 const gustText = typeof Units !== 'undefined'
                     ? Units.formatSpeed(gusts)
                     : `${Math.round(gusts)} km/h`;
-                return `${speedText} (gusts ${gustText})`;
+                return `${speedText} (${tr('weather.gusts', 'gusts')} ${gustText})`;
             }
             return speedText;
         },
@@ -290,17 +298,17 @@ const Calculations = (() => {
             const snowText = value => u ? u.formatSnow(value, 1) : `${value} cm`;
 
             const tempWarning = this.isExtremeTemp(tempMax, tempMin);
-            if (tempWarning === 'extreme-heat') warnings.push('Illustrative heat flag: max ≥' + temperatureText(40));
-            else if (tempWarning === 'high-heat') warnings.push('Illustrative heat flag: max ≥' + temperatureText(35));
-            else if (tempWarning === 'extreme-cold') warnings.push('Illustrative cold flag: min ≤' + temperatureText(-30));
-            else if (tempWarning === 'high-cold') warnings.push('Illustrative cold flag: min ≤' + temperatureText(-20));
+            if (tempWarning === 'extreme-heat') warnings.push(tr('table.extremeHeat', 'Illustrative heat flag: max ≥{0}', temperatureText(40)));
+            else if (tempWarning === 'high-heat') warnings.push(tr('table.extremeHeat', 'Illustrative heat flag: max ≥{0}', temperatureText(35)));
+            else if (tempWarning === 'extreme-cold') warnings.push(tr('table.extremeCold', 'Illustrative cold flag: min ≤{0}', temperatureText(-30)));
+            else if (tempWarning === 'high-cold') warnings.push(tr('table.extremeCold', 'Illustrative cold flag: min ≤{0}', temperatureText(-20)));
             
             const windWarning = this.isExtremeWind(windSpeed, gusts);
-            if (windWarning === 'dangerous') warnings.push('Illustrative wind flag: gusts ≥' + speedText(75));
-            else if (windWarning === 'high') warnings.push('Illustrative wind flag: gusts ≥' + speedText(50));
+            if (windWarning === 'dangerous') warnings.push(tr('table.extremeWind', 'Illustrative wind flag: gusts ≥{0}', speedText(75)));
+            else if (windWarning === 'high') warnings.push(tr('table.extremeWind', 'Illustrative wind flag: gusts ≥{0}', speedText(50)));
             
-            if (snow !== null && snow >= 25) warnings.push('Illustrative snow flag: ≥' + snowText(25));
-            else if (snow !== null && snow >= 10) warnings.push('Illustrative snow flag: ≥' + snowText(10));
+            if (snow !== null && snow >= 25) warnings.push(tr('table.extremeSnow', 'Illustrative snow flag: ≥{0}', snowText(25)));
+            else if (snow !== null && snow >= 10) warnings.push(tr('table.extremeSnow', 'Illustrative snow flag: ≥{0}', snowText(10)));
             
             return warnings.length > 0 ? warnings.join(' • ') : null;
         }

@@ -1199,6 +1199,27 @@ test('main language toggle is visible and switches in place without fetching or 
   assert.equal(after.unitsLabel, 'Unités de mesure');
   assert.match(after.source, /Lieu partagé/);
   await page.waitForFunction(() => document.getElementById('battle-history-section').textContent.includes('Comparaisons de prévisions vérifiées'), null, { timeout: 5000 });
+  assert.equal(await page.textContent('#current-desc'), 'Principalement dégagé');
+  assert.match(await page.textContent('#rain-model-a'), /Probabilité horaire max\. 20%/);
+  assert.match(await page.getAttribute('#rain-model-a', 'title'), /probabilité horaire maximale de précipitations pour ce jour local/i);
+  assert.match(await page.textContent('#val-model-a'), /précipitations/);
+  const localizedHelpers = await page.evaluate(() => ({
+    uncertainty: Calculations.getUncertaintyLabel('high'),
+    unknown: Calculations.getUncertaintyLabel('unknown'),
+    disagreement: Calculations.getDisagreementTooltip(6, 35, { modelAName: 'A', modelBName: 'B', horizon: I18n.t('table.today') }),
+    probability: Calculations.getProbabilityTooltip(30),
+    rain: Calculations.formatRain(30),
+    wind: Calculations.formatWind(12, 30),
+    extreme: Calculations.getExtremeWeatherBadge(41, 25, 20, 60, 0)
+  }));
+  assert.equal(localizedHelpers.uncertainty, 'grande dispersion entre modèles');
+  assert.equal(localizedHelpers.unknown, 'non comparable');
+  assert.match(localizedHelpers.disagreement, /A et B diffèrent de 6\.0°C pour aujourd’hui\. C’est une grande dispersion entre deux sorties de modèles/);
+  assert.match(localizedHelpers.probability, /30 % est la probabilité horaire maximale de précipitations pour ce jour local/);
+  assert.match(localizedHelpers.rain, /Probabilité horaire max\. 30%/);
+  assert.match(localizedHelpers.wind, /rafales 30 km\/h/);
+  assert.match(localizedHelpers.extreme, /Indicateur de chaleur illustratif/);
+  assert.match(localizedHelpers.extreme, /Indicateur de vent illustratif/);
   assert.equal(after.preference, 'fr');
   assert.equal(requests.length, requestCount, 'language switch must not request weather again');
   assert.equal(after.history, before.history);

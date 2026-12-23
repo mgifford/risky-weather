@@ -479,11 +479,11 @@ const UI = (() => {
             
             if ((uncertaintyLevel === 'high' || uncertaintyLevel === 'medium') && !extremeA && !extremeB) {
                 const disagreementMsg = Calculations.getDisagreementTooltip(tempDiff, rainDiff, {
-                    modelAName, modelBName, horizon: 'today'
+                    modelAName, modelBName, horizon: I18n.t('table.today')
                 });
-                this.setStatus(`${Calculations.getUncertaintyLabel(uncertaintyLevel)} today: ${disagreementMsg}`);
+                this.setStatus(I18n.t('table.statusUncertainty', Calculations.getUncertaintyLabel(uncertaintyLevel), disagreementMsg));
             } else if (tempDiff === null || rainDiff === null) {
-                this.setStatus("Today's model comparison is only partly comparable because at least one model value is missing.");
+                this.setStatus(I18n.t('table.todayPartlyComparable'));
             }
         },
 
@@ -547,7 +547,7 @@ const UI = (() => {
                 const disagreementTooltip = Calculations.getDisagreementTooltip(tempDiff, rainDiff, {
                     modelAName: nameA,
                     modelBName: nameB,
-                    horizon: index === 0 ? 'today' : `day +${index}`
+                    horizon: index === 0 ? I18n.t('table.today') : I18n.t('table.dayOffset', index)
                 });
 
                 const tr = document.createElement('tr');
@@ -565,14 +565,14 @@ const UI = (() => {
                 } else if (uncertaintyLevel === 'unknown') {
                     dayCell.appendChild(makeElement('span', {
                         className: 'uncertainty-badge',
-                        text: 'not comparable — missing data',
+                        text: I18n.t('table.notComparableMissing'),
                         attrs: { title: disagreementTooltip },
                         style: { cursor: 'help', marginLeft: '4px' }
                     }));
                 } else if (tempDiff === null || rainDiff === null) {
                     dayCell.appendChild(makeElement('span', {
                         className: 'uncertainty-badge',
-                        text: 'partly comparable — missing data',
+                        text: I18n.t('table.partlyComparableMissing'),
                         attrs: { title: disagreementTooltip },
                         style: { cursor: 'help', marginLeft: '4px' }
                     }));
@@ -592,7 +592,7 @@ const UI = (() => {
                 if (extremeText) {
                     dayCell.appendChild(makeElement('div', {
                         text: extremeText,
-                        attrs: { title: 'Risky Weather illustrative threshold, not an official weather alert.' },
+                        attrs: { title: I18n.t('table.illustrativeThreshold') },
                         style: { color: 'var(--accent)', fontSize: '0.75rem', fontWeight: 'bold', marginTop: '2px' }
                     }));
                 }
@@ -676,7 +676,7 @@ const UI = (() => {
             const windText = Calculations.formatWind(wind, gusts);
             
             if (typeof precipAmount === 'number' && Number.isFinite(precipAmount)) {
-                parts.push(`💧 ${Units.formatPrecip(precipAmount)} precipitation`);
+                parts.push(`💧 ${Units.formatPrecip(precipAmount)} ${I18n.t('ui.precipitation').toLocaleLowerCase(I18n.getCurrentLanguage())}`);
             }
             if (snowText) parts.push(`❄️ ${snowText}`);
             if (windText) parts.push(`💨 ${windText}`);
