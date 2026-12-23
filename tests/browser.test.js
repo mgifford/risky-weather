@@ -1453,3 +1453,49 @@ test('forecast-first order: current conditions and forecast precede verification
   assert.equal(order.unitVisible, true);
   assert.equal(order.modelsVisible, true);
 });
+
+test('320px reflow and text-spacing override stay in the viewport with a labelled table scroll region', async t => {
+  const { server, port } = await startStaticServer();
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); server.close(); });
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await context.newPage();
+  await installRoutes(page);
+  await page.goto(`http://127.0.0.1:${port}${PREFIX}?lat=51.5074&lon=-0.1278&blocks=education`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+  await page.waitForSelector('#education-section #lesson-title');
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.waitForTimeout(200);
+  const info = await page.evaluate(() => {
+    const width = document.documentElement.clientWidth;
+    const offenders = Array.from(document.querySelectorAll('body *')).filter(element => {
+      const rect = element.getBoundingClientRect();
+      return rect.width > 0 && rect.right > width + 1 && getComputedStyle(element).position !== 'fixed';
+    }).slice(0, 20).map(element => ({ tag: element.tagName, id: element.id, className: String(element.className).slice(0, 80), text: (element.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 80), right: Math.round(element.getBoundingClientRect().right), width: Math.round(element.getBoundingClientRect().width) }));
+    return { width, scrollWidth: document.documentElement.scrollWidth, bodyScrollWidth: document.body.scrollWidth, offenders };
+  });
+  assert.ok(info.scrollWidth <= info.width, `document overflow at 320px: ${JSON.stringify(info)}`);
+
+  await page.addStyleTag({ content: '*, *::before, *::after { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important; } p { margin-bottom: 2em !important; }' });
+  await page.waitForTimeout(100);
+  const spacing = await page.evaluate(() => ({
+    width: document.documentElement.clientWidth,
+    scrollWidth: document.documentElement.scrollWidth,
+    offenders: Array.from(document.querySelectorAll('body *')).filter(element => {
+      const rect = element.getBoundingClientRect();
+      return rect.width > 0 && rect.right > document.documentElement.clientWidth + 1 && getComputedStyle(element).position !== 'fixed';
+    }).slice(0, 20).map(element => ({ tag: element.tagName, id: element.id, className: String(element.className).slice(0, 80), text: (element.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 80), right: Math.round(element.getBoundingClientRect().right), width: Math.round(element.getBoundingClientRect().width) }))
+  }));
+  assert.ok(spacing.scrollWidth <= spacing.width, `text-spacing overflow at 320px: ${JSON.stringify(spacing)}`);
+  const scrollRegion = await page.locator('.table-scroll').evaluate(element => ({
+    role: element.getAttribute('role'),
+    tabindex: element.getAttribute('tabindex'),
+    labelledby: element.getAttribute('aria-labelledby'),
+    clientWidth: element.clientWidth,
+    scrollWidth: element.scrollWidth
+  }));
+  assert.equal(scrollRegion.role, 'region');
+  assert.equal(scrollRegion.tabindex, '0');
+  assert.equal(scrollRegion.labelledby, 'seven-day-caption');
+  assert.ok(scrollRegion.scrollWidth > scrollRegion.clientWidth, 'the table scroll region must contain the wider table at 320px');
+});
