@@ -41,7 +41,10 @@ There is no build step, server application, account or API key.
   chooser links to every module with its stable `?blocks=` URL while keeping
   the current location, model, unit and language parameters. Selecting a module
   after load switches only that block and updates the URL without reloading or
-  refetching the forecast. A skip link at the top moves keyboard focus directly
+  refetching the forecast. Current conditions and the forecast cards now come
+  before verification and the units/model controls; those controls are grouped
+  in a labelled Forecast settings section after the seven-day forecast, while
+  the city search remains at the top. A skip link moves keyboard focus directly
   to the forecast.
 - Environment Canada alert states with an official link, or a clear
   unavailable/unsupported state.

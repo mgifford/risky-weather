@@ -45,6 +45,8 @@ The 2R2 browser fixture exercises the skip link (first Tab, Enter, forecast focu
 
 The same fixture clicks the warming-module link after education has loaded and checks that only the block changes: the forecast request count, page state and history length stay unchanged, the old block is removed, and `aria-current` moves. Timer-based climate blocks are destroyed before replacement.
 
+A separate forecast-first browser fixture checks document order: current conditions, today and the seven-day forecast precede verification and the relocated Forecast settings section; the city search remains before the forecast; the settings heading is labelled, and the moved unit and model selects remain visible.
+
 Automation catches only a subset of accessibility issues. It does not test:
 
 - keyboard operation and logical focus order through all controls,
