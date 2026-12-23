@@ -515,7 +515,7 @@ const App = (() => {
                 p.appendChild(document.createTextNode('⚠️ Error loading ' + errorType));
                 p.appendChild(document.createElement('br'));
                 const detail = document.createElement('span');
-                detail.style.cssText = 'font-size: 0.8rem; color: #cc6666;';
+                detail.style.cssText = 'font-size: 0.8rem; color: var(--danger);';
                 detail.textContent = errorMsg;
                 p.appendChild(detail);
                 sectionEl.appendChild(p);

@@ -243,7 +243,7 @@ const UI = (() => {
             const container = document.createElement('div');
             container.style.marginTop = '10px';
             container.style.padding = '10px';
-            container.style.border = '1px solid #eee';
+            container.style.border = '1px solid var(--border-color)';
             container.style.borderRadius = '6px';
             const title = document.createElement('div');
             title.style.fontWeight = '600';
@@ -1937,7 +1937,7 @@ const UI = (() => {
                 if (!Array.isArray(alerts) || alerts.length === 0) return;
                 const list = makeElement('ul', { style: { listStyle: 'none', padding: '0', margin: '10px 0' } });
                 alerts.forEach(alert => {
-                    const li = makeElement('li', { style: { marginBottom: '12px', paddingBottom: '10px', borderBottom: '1px solid var(--border-color, #e0e0e0)' } });
+                    const li = makeElement('li', { style: { marginBottom: '12px', paddingBottom: '10px', borderBottom: '1px solid var(--border-color)' } });
                     const title = makeElement('h3', { style: { margin: '0 0 4px 0', fontSize: '1rem' }, text: alert.title });
                     if (alert.link && typeof Alerts !== 'undefined' && Alerts.isTrustedAlertLink(alert.link)) {
                         title.textContent = '';

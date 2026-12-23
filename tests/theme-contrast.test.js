@@ -51,7 +51,9 @@ test('control surfaces and borders have usable contrast in both themes', () => {
   for (const [name, selector] of [['light', ':root'], ['dark', 'html[data-theme="dark"], body.dark-theme']]) {
     const tokens = tokenBlock(selector);
     assert.ok(contrast(tokens.text, tokens['control-bg']) >= 4.5, `${name}: control text`);
-    assert.ok(contrast(tokens['control-border'], tokens['bg']) >= 3, `${name}: control border on page`);
+    for (const background of ['bg', 'card']) {
+      assert.ok(contrast(tokens['control-border'], tokens[background]) >= 3, `${name}: control border on ${background}`);
+    }
   }
 });
 
@@ -78,4 +80,24 @@ test('retired dark-mode text and button literals do not return outside token def
   for (const literal of ['#6f86a6', '#6e7f9c', '#808080', '#6680ae', '#d7e6fa', '#b9c9e0', '#3474ff', '#ed3838', '#0c7bb3']) {
     assert.equal(css.toLowerCase().includes(literal), false, `${literal} should use a semantic token`);
   }
+});
+
+test('shared border and optional-error tokens replace light-only fallbacks', () => {
+  for (const selector of [':root', 'html[data-theme="dark"], body.dark-theme']) {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const match = css.match(new RegExp(escaped + '\\s*\\{([^}]*)\\}'));
+    assert.ok(match, `missing token block: ${selector}`);
+    assert.match(match[1], /--border-color:\s*var\(--control-border\);/);
+  }
+  const html = fs.readFileSync(path.resolve(__dirname, '..', 'index.html'), 'utf8');
+  const ui = fs.readFileSync(path.resolve(__dirname, '..', 'modules/ui.js'), 'utf8');
+  const rss = fs.readFileSync(path.resolve(__dirname, '..', 'modules/rss.js'), 'utf8');
+  const app = fs.readFileSync(path.resolve(__dirname, '..', 'modules/app.js'), 'utf8');
+  for (const source of [html, ui, rss]) assert.equal(source.includes('#e0e0e0'), false, 'fallback border literal should be gone');
+  assert.equal(ui.includes('#eee'), false);
+  assert.equal(rss.includes('#edf2f7'), false);
+  assert.equal(app.includes('#cc6666'), false);
+  assert.ok(ui.includes('1px solid var(--border-color)'));
+  assert.ok(rss.includes('1px solid var(--border-color)'));
+  assert.ok(app.includes('color: var(--danger)'));
 });
