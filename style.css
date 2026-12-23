@@ -1,3 +1,7 @@
+*, *::before, *::after {
+    box-sizing: border-box;
+}
+
 :root {
     color-scheme: light;
     --bg: #f4f6f8;
@@ -278,6 +282,9 @@ body {
     line-height: 1.5;
 }
 
+/* Keep the centered flex child within the viewport and card width. */
+main { width: 100%; max-width: 550px; min-width: 0; }
+
 /* HEADER */
 header { text-align: center; margin-bottom: 25px; width: 100%; max-width: 600px; }
 h1 { margin: 0; font-weight: 800; letter-spacing: -1px; font-size: 1.8rem; }
@@ -334,9 +341,10 @@ h1 { margin: 0; font-weight: 800; letter-spacing: -1px; font-size: 1.8rem; }
 }
 
 /* TODAY'S BATTLE */
+.model-col { min-width: 0; }
 .model-battle {
     display: grid;
-    grid-template-columns: 1fr 1px 1fr;
+    grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr);
     gap: 10px;
     text-align: center;
 }
@@ -421,7 +429,12 @@ h1 { margin: 0; font-weight: 800; letter-spacing: -1px; font-size: 1.8rem; }
     color: var(--highlight);
 }
 
+#model-selection { min-width: 0; max-width: 100%; }
+#model-selection select { width: 100%; min-width: 0; }
+
 /* 7-DAY TABLE */
+.table-scroll { max-width: 100%; overflow-x: auto; }
+.table-scroll:focus, .table-scroll:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 .forecast-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 .forecast-table th { text-align: left; color: var(--subtext); padding: 8px 4px; border-bottom: 2px solid var(--border-color); font-size: 0.85rem; text-transform: uppercase;}
 .forecast-table td { padding: 10px 4px; border-bottom: 1px solid color-mix(in srgb, var(--card) 60%, transparent); vertical-align: middle; }

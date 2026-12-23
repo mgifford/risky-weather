@@ -422,6 +422,7 @@ const UI = (() => {
             const renderTemperature = (element, icon, tempMax, tempMin) => {
                 element.textContent = '';
                 element.appendChild(document.createTextNode(`${icon} ${Calculations.formatTemp(tempMax)}`));
+                element.appendChild(document.createElement('wbr'));
                 element.appendChild(makeElement('span', {
                     text: `/${Calculations.formatTemp(tempMin)}`,
                     style: { fontSize: '0.7em', color: 'var(--subtext)' }

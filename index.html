@@ -59,7 +59,7 @@
     <a class="skip-link" href="#todays-forecast" data-i18n="ui.skipToForecast">Skip to forecast</a>
 
     <header>
-        <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 8px;">
             <div style="flex: 1;">
                 <h1 data-i18n="ui.title">Risky <span style="color:var(--gem-color)">Weather</span></h1>
                 <p class="subtitle" data-i18n="ui.subtitle">Comparing Models &amp; Assessing Uncertainty</p>
@@ -182,6 +182,7 @@
                     <h2 style="margin:0;" data-i18n="ui.sevenDay">📅 7-Day Competition</h2>
                 </a>
             </div>
+            <div class="table-scroll" role="region" aria-labelledby="seven-day-caption" tabindex="0">
             <table class="forecast-table">
                 <caption id="seven-day-caption">Seven-day model comparison. The percentage is the maximum hourly precipitation probability for that local day, not a whole-day chance of precipitation. Temperatures are in °C; precipitation amounts in mm; snowfall in cm.</caption>
                 <thead>
@@ -195,6 +196,7 @@
                     <tr><td colspan="3" style="text-align:center; padding:20px;">Waiting for Location...</td></tr>
                 </tbody>
             </table>
+            </div>
             <div style="margin-top: 16px;">
                 <div style="font-weight: 600; font-size: 0.9rem; margin-bottom: 8px; color: var(--text);" data-i18n="rain.legendTitle">Maximum hourly precipitation probability</div>
                 <div class="rain-legend">

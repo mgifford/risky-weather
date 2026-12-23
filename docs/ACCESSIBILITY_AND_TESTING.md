@@ -46,12 +46,13 @@ The 2R2 browser fixture exercises the skip link (first Tab, Enter, forecast focu
 The same fixture clicks the warming-module link after education has loaded and checks that only the block changes: the forecast request count, page state and history length stay unchanged, the old block is removed, and `aria-current` moves. Timer-based climate blocks are destroyed before replacement.
 
 A separate forecast-first browser fixture checks document order: current conditions, today and the seven-day forecast precede verification and the relocated Forecast settings section; the city search remains before the forecast; the settings heading is labelled, and the moved unit and model selects remain visible.
+A 320 CSS-pixel reflow fixture checks that the page has no document-level horizontal overflow after content loads, then applies the WCAG text-spacing override (1.5 line height, 0.12em letter spacing, 0.16em word spacing, 2em paragraph spacing) and checks again. The seven-day table is in a labelled, keyboard-focusable scroll region whose internal overflow stays contained; the model grid allows the low-temperature text to wrap.
 
 Automation catches only a subset of accessibility issues. It does not test:
 
 - keyboard operation and logical focus order through all controls,
 - screen-reader reading order or announcement quality for dynamic status,
-- zoom, reflow, text spacing, forced-colors or print output,
+- full 200%/400% zoom, forced-colors or print output (320px reflow and text spacing are covered by the fixture above),
 - content clarity and usability of the verification tables.
 
 ## Manual checks still needed
