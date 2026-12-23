@@ -116,6 +116,14 @@ history now use that token, so dark mode no longer falls back to the light
 `#e0e0e0`. Optional-block error detail now uses `--danger` instead of the
 light-only `#cc6666` (3.71:1 on white, below AA).
 
+The warning role is now tokenised too: `--warning` is `#7a3f00` in light mode
+(7.64:1 on the page, 8.27:1 on a card) and `#ffcc80` in dark mode (12.15:1
+on the page, 12.66:1 on a card). It replaces `#FF9800` on action-important
+markers, scenario mode and data-freshness accents. The previous orange was
+2.16:1 as text on white. Text over the 15% scenario tint remains above AA
+(about 6.03:1 light and 8.64:1 dark). Decorative gold (`#FFD700`) and
+intentional data/category colours remain outside this text token migration.
+
 ## Remaining 2A work
 
 This slice adds the core tokens, theme preference, focus token, media

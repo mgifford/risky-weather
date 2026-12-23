@@ -2128,13 +2128,13 @@ const UI = (() => {
             const textWrap = makeElement('div', { style: { flex: '1' } });
             textWrap.appendChild(makeElement('strong', {
                 text: '🧪 ' + (badgeInfo.text || ''),
-                style: { color: '#FF9800' }
+                style: { color: 'var(--warning)' }
             }));
             const clearBtn = makeElement('button', {
                 text: 'Clear',
                 attrs: { type: 'button' },
                 style: {
-                    background: 'none', border: 'none', color: '#FF9800', cursor: 'pointer',
+                    background: 'none', border: 'none', color: 'var(--warning)', cursor: 'pointer',
                     fontWeight: '600', padding: '0'
                 }
             });
