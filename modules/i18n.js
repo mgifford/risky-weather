@@ -440,6 +440,9 @@ const I18n = (() => {
             "ui.forecastSettings": "Forecast settings",
             "ui.forecastSettingsHelp": "Change measurement units or the model pair. These controls are kept after the forecast so the forecast comes first.",
 
+            "update.ready": "A new version of Risky Weather is ready. Reload when convenient.",
+            "update.reload": "Reload to update",
+
         },
         fr: {
             // Messages d'état
@@ -870,6 +873,9 @@ const I18n = (() => {
 
             "ui.forecastSettings": "Param\u00e8tres des pr\u00e9visions",
             "ui.forecastSettingsHelp": "Modifiez les unit\u00e9s de mesure ou la paire de mod\u00e8les. Ces r\u00e9glages se trouvent apr\u00e8s les pr\u00e9visions pour que celles-ci viennent en premier.",
+
+            "update.ready": "Une nouvelle version de Risky Weather est pr\u00eate. Rechargez quand vous le souhaitez.",
+            "update.reload": "Recharger pour mettre \u00e0 jour",
 
         }
     };
