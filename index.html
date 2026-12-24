@@ -522,6 +522,8 @@
                     const updateReload = document.getElementById('update-reload-btn');
                     let waitingWorker = null;
                     let reloadingForUpdate = false;
+                    let hadController = Boolean(navigator.serviceWorker.controller);
+                    let controllerChangedForUpdate = false;
 
                     function showUpdate(worker) {
                         waitingWorker = worker;
@@ -529,10 +531,20 @@
                     }
 
                     navigator.serviceWorker.addEventListener('controllerchange', () => {
+                        if (!hadController) {
+                            hadController = true;
+                            return;
+                        }
+                        controllerChangedForUpdate = true;
+                        if (updateNotice) updateNotice.hidden = false;
                         if (reloadingForUpdate) window.location.reload();
                     });
                     if (updateReload) {
                         updateReload.addEventListener('click', () => {
+                            if (controllerChangedForUpdate) {
+                                window.location.reload();
+                                return;
+                            }
                             if (!waitingWorker) return;
                             reloadingForUpdate = true;
                             waitingWorker.postMessage({ type: 'SKIP_WAITING' });

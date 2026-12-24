@@ -154,7 +154,9 @@ job summary identifies the source file, target and HTTP status. See
   localized "new version is ready" status and reloads only after the user
   chooses "Reload to update". Bump `CACHE_NAME` for each published shell
   release and keep the previous user data. A two-release browser fixture
-  covers offline A, prompted update to coherent B, then offline B.
+  covers offline A, prompted update to coherent B, a second tab waiting for its
+  own reload, a rejected incomplete install that recovers on retry, then
+  offline B.
 
 ## GitHub Pages
 

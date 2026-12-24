@@ -26,7 +26,10 @@ checks real service-worker registration at the subpath plus an offline reload
 with an unrelated cache preserved. The two-release service-worker fixture
 loads release A offline, serves release B, triggers an update, asserts the page
 stays on A until the localized update notice's Reload button is pressed, then
-verifies coherent B HTML/app markers, cache cleanup and offline B. Unit-preference browser tests cover automatic
+verifies coherent B HTML/app markers, cache cleanup and offline B. A second
+tab keeps its own Reload prompt until chosen. A failed update with a missing
+core asset is rejected without a prompt and recovers after the asset returns.
+Unit-preference browser tests cover automatic
 US-country detection, explicit override persistence, a no-refetch assertion and
 unchanged history/verification storage; `tests/units.test.js` covers the
 conversion formulas and zero/negative/missing/delta cases. `tests/theme-contrast.test.js`
@@ -89,8 +92,8 @@ Automation catches only a subset of accessibility issues. It does not test:
   projection page. Other dynamic states and the live network path do not have
   equivalent coverage yet.
 - A full offline/update service-worker failure matrix is not automated yet:
-  missing assets, partial cache, 404/MIME mismatch, multiple tabs and
-  unsupported/denied workers remain open. The local checker covers relative
+  broader partial-cache states, 404/MIME mismatch and unsupported/denied
+  workers remain open. The local checker covers relative
   HTML/Markdown paths, percent-encoding, exact case, directory indexes and
   same-repository anchors; external documentation links use the separate
   weekly/manual `external-links` workflow and are not allowed to make
