@@ -85,10 +85,11 @@ Automation catches only a subset of accessibility issues. It does not test:
   cover mocked main-page light, dark and forced-colors states plus the
   projection page. Other dynamic states and the live network path do not have
   equivalent coverage yet.
-- External-link checking (Lychee) and a full offline/update service-worker
-  lifecycle matrix are not in CI yet. The local checker covers relative
-  HTML/Markdown paths, percent-encoding, exact case, directory indexes and
-  same-repository anchors; it deliberately does not fetch external URLs.
+- A full offline/update service-worker lifecycle matrix is not in CI yet. The
+  local checker covers relative HTML/Markdown paths, percent-encoding, exact
+  case, directory indexes and same-repository anchors; external documentation
+  links use the separate weekly/manual `external-links` workflow and are not
+  allowed to make pull-request checks nondeterministic.
 - The html-validate configuration disables legacy inline-style and a few
   stylistic rules. It passes the current index.html only; the generated DOM is
   not HTML-validated.

@@ -1,0 +1,35 @@
+# Weekly/manual external documentation links. This is deliberately not a
+# pull_request check: remote sites and rate limits are nondeterministic.
+# Action pinned to lycheeverse/lychee-action v2.9.0 (commit).
+name: external-links
+
+"on":
+  schedule:
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: external-links
+  cancel-in-progress: true
+
+jobs:
+  lychee:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Check documented external links
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8
+        with:
+          args: "--config lychee.toml --no-progress './**/*.md' './**/*.html'"
+          fail: true
+          format: markdown
+          jobSummary: true
+          lycheeVersion: v0.24.2
+          token: ${{ github.token }}

@@ -127,6 +127,17 @@ weather API. See [docs/ACCESSIBILITY_AND_TESTING.md](./docs/ACCESSIBILITY_AND_TE
 for what automation covers and what still needs manual assistive-technology
 and keyboard checks.
 
+Local links and anchors are checked by `npm run ci:docs` with
+`scripts/check-relative-links.js`. External documentation links are checked
+separately by a weekly/manual `external-links` workflow using pinned
+`lycheeverse/lychee-action` v2.9.0 (`e747777…`), read-only token, bounded
+timeout/concurrency and retries. It is never a pull-request check. The
+reviewed configuration in `lychee.toml` excludes localhost examples, live
+weather/climate/IP service endpoints and dated bot-blocked source pages; the
+job summary identifies the source file, target and HTTP status. See
+[lychee.toml](./lychee.toml) and
+[.github/workflows/external-links.yml](./.github/workflows/external-links.yml).
+
 ## Project layout
 
 - `index.html`, `style.css`: static entrypoint and styles.
