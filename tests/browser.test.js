@@ -42,18 +42,18 @@ const MIME = {
   '.webmanifest': 'application/manifest+json'
 };
 
-function startStaticServer(root = ROOT) {
+function startStaticServer(root = ROOT, prefix = PREFIX) {
   const base = path.resolve(root);
   return new Promise(resolve => {
     const server = http.createServer(async (req, res) => {
       try {
         const url = new URL(req.url, 'http://localhost');
-        if (!url.pathname.startsWith(PREFIX)) {
+        if (!url.pathname.startsWith(prefix)) {
           res.statusCode = 404;
           res.end('not found');
           return;
         }
-        let rel = decodeURIComponent(url.pathname.slice(PREFIX.length));
+        let rel = decodeURIComponent(url.pathname.slice(prefix.length));
         if (!rel || rel.endsWith('/')) rel += 'index.html';
         const file = path.resolve(base, rel);
         if (file !== base && !file.startsWith(base + path.sep)) {
@@ -1684,4 +1684,84 @@ test('service worker update fails without a prompt when a core asset is missing,
   const cachesAfterRecovery = await page.evaluate(() => caches.keys());
   assert.ok(cachesAfterRecovery.some(name => name.endsWith('v6')));
   assert.equal(cachesAfterRecovery.some(name => name.endsWith('v5')), false);
+});
+
+
+
+
+test('performance baseline: cold root/subpath budgets and explicit education-block delta', async t => {
+  const servers = [
+    { name: 'subpath', prefix: PREFIX, server: await startStaticServer(ROOT, PREFIX) },
+    { name: 'root', prefix: '/', server: await startStaticServer(ROOT, '/') }
+  ];
+  for (const entry of servers) t.after(() => entry.server.server.close());
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const cold = [];
+  const optionalEducation = [];
+
+  async function measure(page) {
+    await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+    await page.waitForTimeout(100);
+    return page.evaluate(() => {
+      const nav = performance.getEntriesByType('navigation')[0];
+      const resources = performance.getEntriesByType('resource');
+      const entries = [nav, ...resources].filter(Boolean);
+      const bytes = kind => entries.filter(e => kind === 'all' || new URL(e.name).pathname.endsWith(kind)).reduce((sum, e) => sum + (e.transferSize || 0), 0);
+      return {
+        requestCount: entries.length,
+        transferBytes: bytes('all'),
+        jsBytes: bytes('.js'),
+        cssBytes: bytes('.css'),
+        forecastReadyMs: performance.now(),
+        optionalScripts: resources.filter(e => /modules\/(education|stripes|carbon|carbon_live|warming|emissions|rss|cat)\.js$/.test(new URL(e.name).pathname)).length
+      };
+    });
+  }
+
+  for (const entry of servers) {
+    const baseUrl = `http://127.0.0.1:${entry.server.port}${entry.prefix}`;
+    for (let i = 0; i < 3; i++) {
+      const context = await browser.newContext({ serviceWorkers: 'block' });
+      const page = await context.newPage();
+      await installRoutes(page);
+      await page.goto(`${baseUrl}?lat=51.5074&lon=-0.1278&blocks=no-optional-block`, { waitUntil: 'domcontentloaded' });
+      cold.push({ path: entry.name, ...(await measure(page)) });
+      await context.close();
+    }
+    const optionalContext = await browser.newContext({ serviceWorkers: 'block' });
+    const optionalPage = await optionalContext.newPage();
+    await installRoutes(optionalPage);
+    await optionalPage.goto(`${baseUrl}?lat=51.5074&lon=-0.1278&blocks=education`, { waitUntil: 'domcontentloaded' });
+    await measure(optionalPage);
+    await optionalPage.waitForSelector('#education-section #lesson-title');
+    optionalEducation.push({ path: entry.name, ...(await measure(optionalPage)) });
+    await optionalContext.close();
+  }
+
+  const median = values => {
+    const sorted = [...values].sort((a, b) => a - b);
+    return sorted[Math.floor(sorted.length / 2)];
+  };
+  const summary = {};
+  const timing = {};
+  for (const pathName of ['subpath', 'root']) {
+    const rows = cold.filter(row => row.path === pathName);
+    summary[pathName] = Object.fromEntries(['requestCount', 'transferBytes', 'jsBytes', 'cssBytes'].map(key => [key, median(rows.map(row => row[key]))]));
+    const times = rows.map(row => row.forecastReadyMs);
+    timing[pathName] = { median: median(times), min: Math.min(...times), max: Math.max(...times) };
+    assert.ok(summary[pathName].requestCount <= 26, `${pathName}: primary request budget`);
+    assert.ok(summary[pathName].transferBytes <= 700000, `${pathName}: cold transfer budget (median ${summary[pathName].transferBytes})`);
+    assert.ok(summary[pathName].jsBytes <= 520000, `${pathName}: JS byte budget`);
+    assert.ok(summary[pathName].cssBytes <= 26000, `${pathName}: CSS byte budget`);
+    assert.ok(median(rows.map(row => row.forecastReadyMs)) <= 5000, `${pathName}: forecast-ready timing budget`);
+    assert.equal(rows.every(row => row.optionalScripts === 0), true, `${pathName}: primary baseline must not load optional scripts`);
+  }
+  assert.deepEqual(summary.root, summary.subpath, 'root and repository-subpath budgets should match');
+  for (const row of optionalEducation) {
+    assert.equal(row.optionalScripts, 1, `${row.path}: exactly the explicit education script is loaded`);
+    assert.ok(row.requestCount <= 28, `${row.path}: optional education request budget`);
+    assert.ok(row.transferBytes <= 710000, `${row.path}: optional education transfer budget`);
+  }
+  t.diagnostic(`performance baseline ${JSON.stringify({ browser: await browser.version(), cold: summary, timing, optionalEducation })}`);
 });

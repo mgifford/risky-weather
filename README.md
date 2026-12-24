@@ -138,6 +138,9 @@ job summary identifies the source file, target and HTTP status. See
 [lychee.toml](./lychee.toml) and
 [.github/workflows/external-links.yml](./.github/workflows/external-links.yml).
 
+The cold-load request/byte/timing baseline and its regression budgets are in
+[docs/PERFORMANCE.md](./docs/PERFORMANCE.md).
+
 ## Project layout
 
 - `index.html`, `style.css`: static entrypoint and styles.
