@@ -23,7 +23,10 @@ no automatic IP/device lookup followed by manual city search. The suite also
 runs axe against the mocked rendered page in light, dark and forced-colors media
 states (WCAG 2.2 A/AA, serious and critical findings), exercises the visible stale-cache label after a failed refresh, and
 checks real service-worker registration at the subpath plus an offline reload
-with an unrelated cache preserved. Unit-preference browser tests cover automatic
+with an unrelated cache preserved. The two-release service-worker fixture
+loads release A offline, serves release B, triggers an update, asserts the page
+stays on A until the localized update notice's Reload button is pressed, then
+verifies coherent B HTML/app markers, cache cleanup and offline B. Unit-preference browser tests cover automatic
 US-country detection, explicit override persistence, a no-refetch assertion and
 unchanged history/verification storage; `tests/units.test.js` covers the
 conversion formulas and zero/negative/missing/delta cases. `tests/theme-contrast.test.js`
@@ -85,11 +88,13 @@ Automation catches only a subset of accessibility issues. It does not test:
   cover mocked main-page light, dark and forced-colors states plus the
   projection page. Other dynamic states and the live network path do not have
   equivalent coverage yet.
-- A full offline/update service-worker lifecycle matrix is not in CI yet. The
-  local checker covers relative HTML/Markdown paths, percent-encoding, exact
-  case, directory indexes and same-repository anchors; external documentation
-  links use the separate weekly/manual `external-links` workflow and are not
-  allowed to make pull-request checks nondeterministic.
+- A full offline/update service-worker failure matrix is not automated yet:
+  missing assets, partial cache, 404/MIME mismatch, multiple tabs and
+  unsupported/denied workers remain open. The local checker covers relative
+  HTML/Markdown paths, percent-encoding, exact case, directory indexes and
+  same-repository anchors; external documentation links use the separate
+  weekly/manual `external-links` workflow and are not allowed to make
+  pull-request checks nondeterministic.
 - The html-validate configuration disables legacy inline-style and a few
   stylistic rules. It passes the current index.html only; the generated DOM is
   not HTML-validated.

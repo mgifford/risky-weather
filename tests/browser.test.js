@@ -11,6 +11,7 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const os = require('node:os');
 const { chromium } = require('playwright');
 const AxeBuilder = require('@axe-core/playwright').default;
 
@@ -41,7 +42,8 @@ const MIME = {
   '.webmanifest': 'application/manifest+json'
 };
 
-function startStaticServer() {
+function startStaticServer(root = ROOT) {
+  const base = path.resolve(root);
   return new Promise(resolve => {
     const server = http.createServer(async (req, res) => {
       try {
@@ -53,8 +55,8 @@ function startStaticServer() {
         }
         let rel = decodeURIComponent(url.pathname.slice(PREFIX.length));
         if (!rel || rel.endsWith('/')) rel += 'index.html';
-        const file = path.resolve(ROOT, rel);
-        if (file !== ROOT && !file.startsWith(ROOT + path.sep)) {
+        const file = path.resolve(base, rel);
+        if (file !== base && !file.startsWith(base + path.sep)) {
           res.statusCode = 403;
           res.end('forbidden');
           return;
@@ -717,6 +719,90 @@ test('service worker registers at the subpath scope and an offline reload uses c
   assert.match(offline.freshness, /It may be stale/);
   assert.equal(offline.rows, 7);
   assert.ok(offline.caches.includes('other-app-cache'), 'unrelated origin cache must survive');
+  await context.setOffline(false);
+});
+
+test('service worker update waits for a user reload, serves coherent B assets and then works offline', async t => {
+  const releaseRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'risky-weather-release-'));
+  t.after(() => fs.rm(releaseRoot, { recursive: true, force: true }));
+  await fs.cp(ROOT, releaseRoot, {
+    recursive: true,
+    filter: source => !source.includes(`${path.sep}node_modules`) && !source.includes(`${path.sep}.git`)
+  });
+  const indexFile = path.join(releaseRoot, 'index.html');
+  const appFile = path.join(releaseRoot, 'modules', 'app.js');
+  const workerFile = path.join(releaseRoot, 'service-worker.js');
+  async function markRelease(release) {
+    let html = await fs.readFile(indexFile, 'utf8');
+    html = html.includes('__HTML_RELEASE__')
+      ? html.replace(/window\.__HTML_RELEASE__ = '[AB]';/, `window.__HTML_RELEASE__ = '${release}';`)
+      : html.replace('</head>', `<script>window.__HTML_RELEASE__ = '${release}';</script></head>`);
+    await fs.writeFile(indexFile, html);
+    let app = await fs.readFile(appFile, 'utf8');
+    app = app.includes('__APP_RELEASE__')
+      ? app.replace(/window\.__APP_RELEASE__ = '[AB]';/, `window.__APP_RELEASE__ = '${release}';`)
+      : `window.__APP_RELEASE__ = '${release}';\n` + app;
+    await fs.writeFile(appFile, app);
+    const worker = await fs.readFile(workerFile, 'utf8');
+    await fs.writeFile(workerFile, worker.replace(/'v5'/, release === 'A' ? "'v5'" : "'v6'"));
+  }
+  await markRelease('A');
+  const { server, port } = await startStaticServer(releaseRoot);
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); server.close(); });
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await installRoutes(page);
+  const base = `http://127.0.0.1:${port}${PREFIX}`;
+  await page.goto(`${base}?lat=51.5074&lon=-0.1278&blocks=education`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+  const first = await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    for (let i = 0; i < 100 && !navigator.serviceWorker.controller; i++) await new Promise(resolve => setTimeout(resolve, 100));
+    await caches.open('other-app-cache').then(cache => cache.put('/other-app', new Response('other app')));
+    return { html: window.__HTML_RELEASE__, app: window.__APP_RELEASE__, caches: await caches.keys(), controlled: Boolean(navigator.serviceWorker.controller) };
+  });
+  assert.equal(first.controlled, true);
+  assert.equal(first.html, 'A');
+  assert.equal(first.app, 'A');
+  assert.ok(first.caches.some(name => name.includes('risky-weather-') && !name.includes('v6')));
+
+  await page.unroute('**/*');
+  await context.setOffline(true);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.getElementById('data-freshness') && !document.getElementById('data-freshness').hidden, null, { timeout: 15000 });
+  assert.equal(await page.evaluate(() => window.__APP_RELEASE__), 'A');
+  await context.setOffline(false);
+  await installRoutes(page);
+
+  await markRelease('B');
+  await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.getRegistration();
+    await registration.update();
+  });
+  await page.waitForFunction(() => {
+    const notice = document.getElementById('update-notice');
+    return Boolean(notice && !notice.hidden);
+  }, null, { timeout: 15000 });
+  assert.equal(await page.evaluate(() => window.__HTML_RELEASE__), 'A', 'the prompt must not silently replace the loaded page');
+  assert.equal(await page.evaluate(() => window.__APP_RELEASE__), 'A');
+
+  await page.click('#update-reload-btn');
+  await page.waitForFunction(() => window.__HTML_RELEASE__ === 'B' && window.__APP_RELEASE__ === 'B', null, { timeout: 15000 });
+  await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+  const updated = await page.evaluate(async () => ({ html: window.__HTML_RELEASE__, app: window.__APP_RELEASE__, caches: await caches.keys() }));
+  assert.equal(updated.html, 'B');
+  assert.equal(updated.app, 'B');
+  assert.ok(updated.caches.some(name => name.includes('v6')));
+  assert.equal(updated.caches.some(name => /risky-weather-v5$/.test(name)), false);
+  assert.ok(updated.caches.includes('other-app-cache'), 'unrelated cache must survive the update');
+
+  await page.unroute('**/*');
+  await context.setOffline(true);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.getElementById('data-freshness') && !document.getElementById('data-freshness').hidden, null, { timeout: 15000 });
+  assert.equal(await page.evaluate(() => window.__APP_RELEASE__), 'B');
+  assert.equal(await page.evaluate(() => document.querySelectorAll('#forecast-list tr').length), 7);
   await context.setOffline(false);
 });
 

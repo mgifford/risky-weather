@@ -150,7 +150,11 @@ job summary identifies the source file, target and HTTP status. See
   [docs/DOCUMENT_STATUS.md](./docs/DOCUMENT_STATUS.md) for which is which.
 - `service-worker.js`, `site.webmanifest`, `icons/`: subpath-relative PWA
   pieces. The service worker is network-first and deletes only Risky Weather
-  caches.
+  caches. An update installs in the background and waits; the page shows a
+  localized "new version is ready" status and reloads only after the user
+  chooses "Reload to update". Bump `CACHE_NAME` for each published shell
+  release and keep the previous user data. A two-release browser fixture
+  covers offline A, prompted update to coherent B, then offline B.
 
 ## GitHub Pages
 

@@ -58,6 +58,11 @@
 
     <a class="skip-link" href="#todays-forecast" data-i18n="ui.skipToForecast">Skip to forecast</a>
 
+    <div id="update-notice" role="status" aria-live="polite" hidden>
+        <span data-i18n="update.ready">A new version of Risky Weather is ready. Reload when convenient.</span>
+        <button id="update-reload-btn" type="button" data-i18n="update.reload">Reload to update</button>
+    </div>
+
     <header>
         <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 8px;">
             <div style="flex: 1;">
@@ -513,8 +518,37 @@
         <script>
             if ('serviceWorker' in navigator) {
                 window.addEventListener('load', () => {
+                    const updateNotice = document.getElementById('update-notice');
+                    const updateReload = document.getElementById('update-reload-btn');
+                    let waitingWorker = null;
+                    let reloadingForUpdate = false;
+
+                    function showUpdate(worker) {
+                        waitingWorker = worker;
+                        if (updateNotice) updateNotice.hidden = false;
+                    }
+
+                    navigator.serviceWorker.addEventListener('controllerchange', () => {
+                        if (reloadingForUpdate) window.location.reload();
+                    });
+                    if (updateReload) {
+                        updateReload.addEventListener('click', () => {
+                            if (!waitingWorker) return;
+                            reloadingForUpdate = true;
+                            waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+                        });
+                    }
+
                     navigator.serviceWorker.register('./service-worker.js').then(reg => {
                         console.log('ServiceWorker registered', reg.scope);
+                        if (reg.waiting && navigator.serviceWorker.controller) showUpdate(reg.waiting);
+                        reg.addEventListener('updatefound', () => {
+                            const worker = reg.installing;
+                            if (!worker) return;
+                            worker.addEventListener('statechange', () => {
+                                if (worker.state === 'installed' && navigator.serviceWorker.controller) showUpdate(worker);
+                            });
+                        });
                     }).catch(err => console.warn('ServiceWorker registration failed', err));
                 });
             }
