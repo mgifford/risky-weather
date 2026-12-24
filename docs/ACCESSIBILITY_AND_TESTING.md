@@ -11,7 +11,7 @@ npm test                          # unit + mocked verification-flow tests
 npm run test:e2e                  # Playwright tests, mocked remote services
 npm run test:all                  # all Node test files
 npm run ci:security               # static scan of the app root (supplemental only)
-npm run ci:docs                   # html-validate, markdownlint, CSpell, relative links
+npm run ci:docs                   # html-validate, markdownlint, CSpell, local HTML/Markdown links and anchors
 ```
 
 The browser tests start a local HTTP server and load the app under a
@@ -86,8 +86,9 @@ Automation catches only a subset of accessibility issues. It does not test:
   projection page. Other dynamic states and the live network path do not have
   equivalent coverage yet.
 - External-link checking (Lychee) and a full offline/update service-worker
-  lifecycle matrix are not in CI yet. Relative Markdown links are checked by
-  the local script.
+  lifecycle matrix are not in CI yet. The local checker covers relative
+  HTML/Markdown paths, percent-encoding, exact case, directory indexes and
+  same-repository anchors; it deliberately does not fetch external URLs.
 - The html-validate configuration disables legacy inline-style and a few
   stylistic rules. It passes the current index.html only; the generated DOM is
   not HTML-validated.
