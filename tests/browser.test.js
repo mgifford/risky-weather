@@ -772,20 +772,37 @@ test('service worker update waits for a user reload, serves coherent B assets an
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => document.getElementById('data-freshness') && !document.getElementById('data-freshness').hidden, null, { timeout: 15000 });
   assert.equal(await page.evaluate(() => window.__APP_RELEASE__), 'A');
+  const missingScript = await page.evaluate(async () => {
+    try {
+      const response = await fetch('./missing-module.js');
+      return { status: response.status, type: response.headers.get('content-type') || '', text: (await response.text()).slice(0, 60) };
+    } catch (error) { return { error: error.name }; }
+  });
+  assert.ok(missingScript.error || missingScript.status === 404);
+  assert.equal(/<html/i.test(missingScript.text || ''), false, 'a missing script must not get the cached HTML navigation fallback');
   await context.setOffline(false);
   await installRoutes(page);
+
+  const page2 = await context.newPage();
+  await installRoutes(page2);
+  await page2.goto(`${base}?lat=51.5074&lon=-0.1278&blocks=education`, { waitUntil: 'domcontentloaded' });
+  await page2.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+  assert.equal(await page2.evaluate(() => window.__APP_RELEASE__), 'A');
 
   await markRelease('B');
   await page.evaluate(async () => {
     const registration = await navigator.serviceWorker.getRegistration();
     await registration.update();
   });
-  await page.waitForFunction(() => {
-    const notice = document.getElementById('update-notice');
-    return Boolean(notice && !notice.hidden);
-  }, null, { timeout: 15000 });
+  for (const tab of [page, page2]) {
+    await tab.waitForFunction(() => {
+      const notice = document.getElementById('update-notice');
+      return Boolean(notice && !notice.hidden);
+    }, null, { timeout: 15000 });
+  }
   assert.equal(await page.evaluate(() => window.__HTML_RELEASE__), 'A', 'the prompt must not silently replace the loaded page');
   assert.equal(await page.evaluate(() => window.__APP_RELEASE__), 'A');
+  assert.equal(await page2.evaluate(() => window.__APP_RELEASE__), 'A');
 
   await page.click('#update-reload-btn');
   await page.waitForFunction(() => window.__HTML_RELEASE__ === 'B' && window.__APP_RELEASE__ === 'B', null, { timeout: 15000 });
@@ -796,6 +813,12 @@ test('service worker update waits for a user reload, serves coherent B assets an
   assert.ok(updated.caches.some(name => name.includes('v6')));
   assert.equal(updated.caches.some(name => /risky-weather-v5$/.test(name)), false);
   assert.ok(updated.caches.includes('other-app-cache'), 'unrelated cache must survive the update');
+
+  assert.equal(await page2.evaluate(() => window.__APP_RELEASE__), 'A', 'the second tab must wait for its own reload choice');
+  assert.equal(await page2.locator('#update-notice').isVisible(), true, 'the second tab must keep the update prompt');
+  await page2.click('#update-reload-btn');
+  await page2.waitForFunction(() => window.__HTML_RELEASE__ === 'B' && window.__APP_RELEASE__ === 'B', null, { timeout: 15000 });
+  await page2.close();
 
   await page.unroute('**/*');
   await context.setOffline(true);
@@ -1602,4 +1625,63 @@ test('320px reflow and text-spacing override stay in the viewport with a labelle
   assert.equal(scrollRegion.tabindex, '0');
   assert.equal(scrollRegion.labelledby, 'seven-day-caption');
   assert.ok(scrollRegion.scrollWidth > scrollRegion.clientWidth, 'the table scroll region must contain the wider table at 320px');
+});
+
+test('service worker update fails without a prompt when a core asset is missing, then recovers on retry', async t => {
+  const releaseRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'risky-weather-sw-failure-'));
+  t.after(() => fs.rm(releaseRoot, { recursive: true, force: true }));
+  await fs.cp(ROOT, releaseRoot, {
+    recursive: true,
+    filter: source => !source.includes(`${path.sep}node_modules`) && !source.includes(`${path.sep}.git`)
+  });
+  const uiFile = path.join(releaseRoot, 'modules', 'ui.js');
+  const uiSource = await fs.readFile(uiFile, 'utf8');
+  const workerFile = path.join(releaseRoot, 'service-worker.js');
+  const { server, port } = await startStaticServer(releaseRoot);
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); server.close(); });
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await installRoutes(page);
+  const url = `http://127.0.0.1:${port}${PREFIX}?lat=51.5074&lon=-0.1278&blocks=education`;
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    for (let i = 0; i < 100 && !navigator.serviceWorker.controller; i++) await new Promise(resolve => setTimeout(resolve, 100));
+  });
+
+  await fs.rm(uiFile);
+  const worker = await fs.readFile(workerFile, 'utf8');
+  await fs.writeFile(workerFile, worker.replace(/'v5'/, "'v6'"));
+  const failedState = await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.getRegistration();
+    return new Promise(resolve => {
+      let done = false;
+      const finish = value => { if (!done) { done = true; resolve(value); } };
+      registration.addEventListener('updatefound', () => {
+        const installing = registration.installing;
+        if (!installing) return finish('no-worker');
+        installing.addEventListener('statechange', () => {
+          if (installing.state === 'installed' || installing.state === 'redundant') finish(installing.state);
+        });
+      });
+      registration.update().catch(() => finish('update-error'));
+      setTimeout(() => finish('timeout'), 10000);
+    });
+  });
+  assert.equal(failedState, 'redundant');
+  assert.equal(await page.locator('#update-notice').isVisible(), false, 'a failed install must not claim a ready update');
+
+  await fs.writeFile(uiFile, uiSource);
+  await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.getRegistration();
+    await registration.update();
+  });
+  await page.waitForFunction(() => !document.getElementById('update-notice').hidden, null, { timeout: 15000 });
+  await page.click('#update-reload-btn');
+  await page.waitForFunction(() => document.getElementById('update-notice').hidden && document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+  const cachesAfterRecovery = await page.evaluate(() => caches.keys());
+  assert.ok(cachesAfterRecovery.some(name => name.endsWith('v6')));
+  assert.equal(cachesAfterRecovery.some(name => name.endsWith('v5')), false);
 });

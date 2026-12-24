@@ -51,12 +51,17 @@ const CORE_ASSETS = [
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
-    // Cache individually so one optional asset cannot prevent the worker from
-    // installing. Failures are logged but do not block online use.
+    const failed = [];
     await Promise.all(CORE_ASSETS.map(async (url) => {
       try { await cache.add(url); }
-      catch (error) { console.warn('SW install: could not cache', url, error); }
+      catch (error) { failed.push(url); console.warn('SW install: could not cache', url, error); }
     }));
+    if (failed.length) {
+      // Do not claim this build is ready when its required shell is incomplete.
+      // Remove only this new, inactive version cache; the old worker stays active.
+      await caches.delete(CACHE_NAME);
+      throw new Error(`Service worker install incomplete: ${failed.join(', ')}`);
+    }
   })());
 });
 
