@@ -1,0 +1,36 @@
+# Scheduled/manual external-link checking. Local paths and anchors are checked
+# deterministically by scripts/check-relative-links.js in ci:docs.
+#
+# Bounds: a weekly run checks documentation URLs only, with short retries,
+# request timeouts and limited concurrency. It never runs on pull_request.
+max_retries = 2
+retry_wait_time = 2
+timeout = 20
+max_concurrency = 8
+max_redirects = 5
+scheme = ["http", "https"]
+
+# Exclusions are regexes, kept deliberately narrow and reviewed 2026-12-24.
+exclude_path = [
+  # Do not traverse installed dependencies or Git internals.
+  '(^|/)node_modules/',
+  '(^|/)\.git/',
+]
+
+exclude = [
+  # Local preview examples in documentation and source comments.
+  '^https?://(localhost|127\.0\.0\.1)(:|\b)',
+  # Live weather / geocoding / climate API endpoints: these are service
+  # endpoints, not documentation, and some can be rate-limited or costly.
+  '^https://(api|archive-api|geocoding-api|climate-api|ensemble-api)\.open-meteo\.com(?:/|$)',
+  # Dynamic alert feeds used as examples; their availability varies by place.
+  '^https://weather\.gc\.ca/rss/',
+  # Explicit-consent IP lookup endpoint is not documentation.
+  '^https://ipwho\.is(?:/|$)',
+  # IPCC serves a Cloudflare browser challenge (HTTP 403) to Lychee, curl and
+  # the fetch tool on 2026-12-24. These are official source pages, not dead
+  # links. Exclude only these exact URLs; re-check by 2027-03-31.
+  '^https://interactive-atlas\.ipcc\.ch/?$',
+  '^https://www\.ipcc\.ch/report/ar6/syr/longer-report/?$',
+  '^https://www\.ipcc\.ch/report/ar6/wg1/chapter/summary-for-policymakers/?$',
+]
