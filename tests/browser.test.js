@@ -1698,6 +1698,7 @@ test('performance baseline: cold root/subpath budgets and explicit education-blo
   const browser = await launchBrowser();
   t.after(() => browser.close());
   const cold = [];
+  const warm = [];
   const optionalEducation = [];
 
   async function measure(page) {
@@ -1729,6 +1730,26 @@ test('performance baseline: cold root/subpath budgets and explicit education-blo
       cold.push({ path: entry.name, ...(await measure(page)) });
       await context.close();
     }
+    const warmContext = await browser.newContext();
+    const warmPage = await warmContext.newPage();
+    await installRoutes(warmPage);
+    await warmPage.goto(`${baseUrl}?lat=51.5074&lon=-0.1278&blocks=no-optional-block`, { waitUntil: 'domcontentloaded' });
+    await warmPage.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+    await warmPage.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+      for (let i = 0; i < 100 && !navigator.serviceWorker.controller; i++) await new Promise(resolve => setTimeout(resolve, 100));
+    });
+    await warmPage.unroute('**/*');
+    await warmContext.setOffline(true);
+    for (let i = 0; i < 3; i++) {
+      await warmPage.reload({ waitUntil: 'domcontentloaded' });
+      const warmMetric = await measure(warmPage);
+      assert.equal(await warmPage.evaluate(() => !document.getElementById('data-freshness').hidden), true, 'warm reload should show the stale-data notice');
+      warm.push({ path: entry.name, ...warmMetric });
+    }
+    await warmContext.setOffline(false);
+    await warmContext.close();
+
     const optionalContext = await browser.newContext({ serviceWorkers: 'block' });
     const optionalPage = await optionalContext.newPage();
     await installRoutes(optionalPage);
@@ -1744,7 +1765,9 @@ test('performance baseline: cold root/subpath budgets and explicit education-blo
     return sorted[Math.floor(sorted.length / 2)];
   };
   const summary = {};
+  const warmSummary = {};
   const timing = {};
+  const warmTiming = {};
   for (const pathName of ['subpath', 'root']) {
     const rows = cold.filter(row => row.path === pathName);
     summary[pathName] = Object.fromEntries(['requestCount', 'transferBytes', 'jsBytes', 'cssBytes'].map(key => [key, median(rows.map(row => row[key]))]));
@@ -1756,6 +1779,18 @@ test('performance baseline: cold root/subpath budgets and explicit education-blo
     assert.ok(summary[pathName].cssBytes <= 26000, `${pathName}: CSS byte budget`);
     assert.ok(median(rows.map(row => row.forecastReadyMs)) <= 5000, `${pathName}: forecast-ready timing budget`);
     assert.equal(rows.every(row => row.optionalScripts === 0), true, `${pathName}: primary baseline must not load optional scripts`);
+    const warmRowsForPath = warm.filter(row => row.path === pathName);
+    warmSummary[pathName] = Object.fromEntries(['requestCount', 'transferBytes', 'jsBytes', 'cssBytes'].map(key => [key, median(warmRowsForPath.map(row => row[key]))]));
+    assert.equal(warmRowsForPath.length, 3, `${pathName}: three warm samples`);
+    assert.equal(warmSummary[pathName].jsBytes, 0, `${pathName}: warm reload should not transfer JS bytes`);
+    assert.equal(warmSummary[pathName].cssBytes, 0, `${pathName}: warm reload should not transfer CSS bytes`);
+    assert.ok(warmSummary[pathName].transferBytes <= 42000, `${pathName}: warm document timing plus cached HTML semantics`);
+    warmTiming[pathName] = {
+      median: median(warmRowsForPath.map(row => row.forecastReadyMs)),
+      min: Math.min(...warmRowsForPath.map(row => row.forecastReadyMs)),
+      max: Math.max(...warmRowsForPath.map(row => row.forecastReadyMs))
+    };
+    assert.ok(warmTiming[pathName].median <= 5000, `${pathName}: warm forecast-ready timing budget`);
   }
   assert.deepEqual(summary.root, summary.subpath, 'root and repository-subpath budgets should match');
   for (const row of optionalEducation) {
@@ -1763,5 +1798,5 @@ test('performance baseline: cold root/subpath budgets and explicit education-blo
     assert.ok(row.requestCount <= 28, `${row.path}: optional education request budget`);
     assert.ok(row.transferBytes <= 710000, `${row.path}: optional education transfer budget`);
   }
-  t.diagnostic(`performance baseline ${JSON.stringify({ browser: await browser.version(), cold: summary, timing, optionalEducation })}`);
+  t.diagnostic(`performance baseline ${JSON.stringify({ browser: await browser.version(), cold: summary, warm: warmSummary, timing, warmTiming, optionalEducation })}`);
 });
