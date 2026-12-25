@@ -18,6 +18,13 @@ only. Checked 2026-12-21 against the code and provider documentation.
 | Climate Action Tracker | `climateactiontracker.org` country pages via the same kind of public proxy. | Optional | Only when the CAT block is selected. | "Rating not available" inside that block. |
 | Open-Meteo Climate API | `https://climate-api.open-meteo.com/v1/climate` for an explicit two-period climate summary on `projections.html`. | Optional and experimental | Only after the user picks a location and presses "Show climate projection" on the separate page. The normal weather page never calls it. | A visible error on the projections page; the weather comparison is unaffected. |
 
+The archive request does not pin a named historical reference model.
+Open-Meteo's default reanalysis may include ECMWF-derived products, and
+`ecmwf_ifs025` is a forecast option in both default pairs. A comparison may
+therefore share an origin; it is not independent validation and may favour
+ECMWF. See the shared-origin limitation in
+[VERIFICATION_METHODOLOGY.md](../VERIFICATION_METHODOLOGY.md).
+
 WeatherNext is **not integrated**. The Phase 3A capability and provenance review is in
 [WEATHERNEXT_FEASIBILITY.md](WEATHERNEXT_FEASIBILITY.md); it records the
 separate Open-Meteo ensemble endpoint, costs and unknowns before any adapter.

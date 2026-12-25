@@ -55,6 +55,16 @@ Accessed **2026-12-20**:
   direct station observations**. Some datasets lag by days. An absent or
   all-null archive row therefore means *pending or unavailable*, not dry
   weather and not zero error.
+**Shared-origin limitation.** The archive request does not specify a named
+reference model. Open-Meteo describes its historical data as reanalysis built
+from ERA5, ERA5-Land and ECMWF IFS, which share an ECMWF origin. The
+`ecmwf_ifs025` forecast is in both default model pairs. A forecast from ECMWF
+may therefore be compared with a reference derived from related ECMWF
+products, while GEM and GFS are not. This may favour ECMWF in “closer” counts;
+the project has not measured whether or by how much. These comparisons are
+not a neutral ranking or independent validation. A future check against
+independent station observations is needed to estimate the effect.
+
 - Values requested: daily maximum/minimum temperature (°C),
   precipitation amount (`precipitation_sum`, mm), rain amount (`rain_sum`, mm),
   snowfall (`snowfall_sum`, cm), and (forecast only) maximum hourly
@@ -459,6 +469,10 @@ Unit test groups:
 - "Observations" are Open-Meteo reanalysis estimates, not station
   observations. Verification can therefore assess difference from that
   estimate only.
+- The historical reference may share an ECMWF origin with `ecmwf_ifs025`, which
+  is present in both default pairs. “Closer” counts may therefore favour ECMWF;
+  the size of that effect is unmeasured. There is no independent station
+  comparison yet.
 - Legacy v6 records are retained but not scored; they are not retroactively
   repaired. Existing win totals are intentionally not shown.
 - Sample sizes are small and dependent on visits; the UI shows counts but does
