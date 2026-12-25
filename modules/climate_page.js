@@ -238,7 +238,8 @@ const ClimatePage = (() => {
             const cells = [
                 metric.baseline && baseline.status === 'ok' ? formatValue(metricKey, baseline.value) : t('projection.notAvailable'),
                 metric.future && future.status === 'ok' ? formatValue(metricKey, future.value) : t('projection.notAvailable'),
-                metric.status === 'ok' ? formatChange(metricKey, metric.change) : t('projection.notAvailable'),
+                metric.status === 'ok' ? formatChange(metricKey, metric.change)
+                    : metric.status === 'incomparable-coverage' ? t('projection.incomparableCoverage') : t('projection.notAvailable'),
                 Number.isFinite(baseline.coverage) && Number.isFinite(future.coverage)
                     ? `${Math.round(baseline.coverage * 100)}% / ${Math.round(future.coverage * 100)}%`
                     : t('projection.notAvailable')

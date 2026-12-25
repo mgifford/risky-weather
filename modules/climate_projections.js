@@ -134,8 +134,9 @@ const ClimateProjections = (() => {
         if (valid.length === 0) {
             return { status: 'unavailable', value: null, validDays: 0, expectedDays: expected, coverage };
         }
-        if (coverage < MIN_COVERAGE) {
-            return { status: 'insufficient-coverage', value: null, validDays: valid.length, expectedDays: expected, coverage };
+        const requiredCoverage = spec.aggregation === 'mean' ? MIN_COVERAGE : 1;
+        if (coverage < requiredCoverage) {
+            return { status: 'insufficient-coverage', value: null, validDays: valid.length, expectedDays: expected, coverage, requiredCoverage };
         }
         let value;
         if (spec.aggregation === 'mean') value = valid.reduce((sum, item) => sum + item, 0) / valid.length;
@@ -182,8 +183,9 @@ const ClimateProjections = (() => {
 
     /**
      * Summarize all supported metrics for one model over one named window.
-     * `minCoverage` is fixed by the module at 90%; a metric below it is null,
-     * never a partial value presented as complete.
+     * Mean temperature requires at least 90% coverage; counts and sums require
+     * complete daily coverage. A below-threshold value is null, never a partial
+     * total presented as complete.
      */
     function summarizePeriod(response, options = {}) {
         const window = options.window || BASELINE;
@@ -232,13 +234,14 @@ const ClimateProjections = (() => {
         for (const key of Object.keys(METRICS)) {
             const a = baseline.metrics[key];
             const b = future.metrics[key];
-            const ok = a.status === 'ok' && b.status === 'ok';
+            const bothPresent = a.status === 'ok' && b.status === 'ok';
+            const comparableCoverage = bothPresent && Math.abs(a.coverage - b.coverage) < 1e-9;
             metrics[key] = {
                 unit: METRICS[key].changeUnit,
                 baseline: a,
                 future: b,
-                change: ok ? b.value - a.value : null,
-                status: ok ? 'ok' : 'unavailable'
+                change: comparableCoverage ? b.value - a.value : null,
+                status: comparableCoverage ? 'ok' : (bothPresent ? 'incomparable-coverage' : 'unavailable')
             };
         }
         return {
