@@ -508,7 +508,8 @@ test('mocked browser revisit: previous eligible forecast is verified once and re
   await page.waitForFunction(() => document.documentElement.lang === 'fr');
   await page.waitForFunction(() => document.getElementById('battle-history-section').textContent.includes('Comparaisons de prévisions vérifiées'));
   const frenchCaveat = await page.locator('#battle-history-section .verification-reference-caveat').textContent();
-  assert.match(frenchCaveat, /origine ECMWF/);
+  assert.match(frenchCaveat, /réanalyse ERA5/);
+  assert.match(frenchCaveat, /produit ECMWF/);
   assert.match(frenchCaveat, /pas des classements neutres/);
   const detailText = await page.locator('.verification-day').first().textContent();
   assert.match(detailText, /Délai de prévision/);

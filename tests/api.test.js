@@ -131,6 +131,7 @@ test('actual-weather requests fetch temperatures and amounts, not forecast-only 
   assert.ok(!daily.includes('precipitation_probability_max'));
   assert.equal(requestUrl.searchParams.get('start_date'), '2026-01-01');
   assert.equal(requestUrl.searchParams.get('end_date'), '2026-01-02');
+  assert.equal(requestUrl.searchParams.get('models'), 'era5');
 
   let dayUrl = null;
   setFetch(async (url) => {
@@ -143,6 +144,7 @@ test('actual-weather requests fetch temperatures and amounts, not forecast-only 
   assert.ok(dayDaily.includes('temperature_2m_min'));
   assert.ok(!dayDaily.includes('precipitation_probability_max'));
   assert.ok(!dayDaily.includes('wind_speed_10m_max'));
+  assert.equal(dayUrl.searchParams.get('models'), 'era5');
 });
 
 test('an archive HTTP error is surfaced as null rather than as dry weather', async () => {

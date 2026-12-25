@@ -6,6 +6,10 @@
 const API = (() => {
     const BASE_FORECAST = 'https://api.open-meteo.com/v1/forecast';
     const BASE_ARCHIVE = 'https://archive-api.open-meteo.com/v1/archive';
+    // Verification reference data is explicitly ERA5. Keep this name fixed so
+    // the reference cannot change silently with provider defaults; ERA5 is
+    // ECMWF-derived and the UI carries the shared-origin caveat.
+    const VERIFICATION_ARCHIVE_MODEL = 'era5';
     const BASE_GEOCODING = 'https://geocoding-api.open-meteo.com/v1/reverse';
 
     const CONFIG = {
@@ -410,7 +414,8 @@ const API = (() => {
             daily: 'temperature_2m_max,temperature_2m_min,precipitation_sum,rain_sum,snowfall_sum',
             timezone: 'auto',
             temperature_unit: 'celsius',
-            precipitation_unit: 'mm'
+            precipitation_unit: 'mm',
+            models: VERIFICATION_ARCHIVE_MODEL
         });
 
         const controller = new AbortController();
@@ -765,7 +770,8 @@ const API = (() => {
             daily: 'temperature_2m_max,temperature_2m_min,precipitation_sum,rain_sum,snowfall_sum',
             timezone: 'auto',
             temperature_unit: 'celsius',
-            precipitation_unit: 'mm'
+            precipitation_unit: 'mm',
+            models: VERIFICATION_ARCHIVE_MODEL
         });
 
         const controller = new AbortController();
