@@ -1703,8 +1703,25 @@ test('performance baseline: cold root/subpath budgets and explicit education-blo
 
   async function measure(page) {
     await page.waitForFunction(() => document.querySelectorAll('#forecast-list tr').length === 7, null, { timeout: 15000 });
+    await page.waitForLoadState('load');
     await page.waitForTimeout(100);
-    return page.evaluate(() => {
+    const forecastReadyMs = await page.evaluate(() => performance.now());
+    const lcp = await page.evaluate(() => new Promise(resolve => {
+      let last = null;
+      const started = performance.now();
+      const observer = new PerformanceObserver(list => {
+        for (const item of list.getEntries()) last = item.startTime;
+      });
+      observer.observe({ type: 'largest-contentful-paint', buffered: true });
+      const timer = setInterval(() => {
+        if ((last !== null && performance.now() - started >= 200) || performance.now() - started >= 3000) {
+          clearInterval(timer);
+          observer.disconnect();
+          resolve(last);
+        }
+      }, 50);
+    }));
+    const values = await page.evaluate(() => {
       const nav = performance.getEntriesByType('navigation')[0];
       const resources = performance.getEntriesByType('resource');
       const entries = [nav, ...resources].filter(Boolean);
@@ -1718,6 +1735,7 @@ test('performance baseline: cold root/subpath budgets and explicit education-blo
         optionalScripts: resources.filter(e => /modules\/(education|stripes|carbon|carbon_live|warming|emissions|rss|cat)\.js$/.test(new URL(e.name).pathname)).length
       };
     });
+    return { ...values, forecastReadyMs, lcp };
   }
 
   for (const entry of servers) {
@@ -1772,7 +1790,10 @@ test('performance baseline: cold root/subpath budgets and explicit education-blo
     const rows = cold.filter(row => row.path === pathName);
     summary[pathName] = Object.fromEntries(['requestCount', 'transferBytes', 'jsBytes', 'cssBytes'].map(key => [key, median(rows.map(row => row[key]))]));
     const times = rows.map(row => row.forecastReadyMs);
-    timing[pathName] = { median: median(times), min: Math.min(...times), max: Math.max(...times) };
+    const lcps = rows.map(row => row.lcp).filter(value => typeof value === 'number');
+    assert.equal(lcps.length, 3, `${pathName}: every cold sample should report LCP`);
+    timing[pathName] = { median: median(times), min: Math.min(...times), max: Math.max(...times), lcpMedian: median(lcps), lcpMin: Math.min(...lcps), lcpMax: Math.max(...lcps) };
+    assert.ok(timing[pathName].lcpMedian <= 5000, `${pathName}: LCP timing budget`);
     assert.ok(summary[pathName].requestCount <= 26, `${pathName}: primary request budget`);
     assert.ok(summary[pathName].transferBytes <= 700000, `${pathName}: cold transfer budget (median ${summary[pathName].transferBytes})`);
     assert.ok(summary[pathName].jsBytes <= 520000, `${pathName}: JS byte budget`);
@@ -1785,12 +1806,16 @@ test('performance baseline: cold root/subpath budgets and explicit education-blo
     assert.equal(warmSummary[pathName].jsBytes, 0, `${pathName}: warm reload should not transfer JS bytes`);
     assert.equal(warmSummary[pathName].cssBytes, 0, `${pathName}: warm reload should not transfer CSS bytes`);
     assert.ok(warmSummary[pathName].transferBytes <= 42000, `${pathName}: warm document timing plus cached HTML semantics`);
+    const warmLcps = warmRowsForPath.map(row => row.lcp).filter(value => typeof value === 'number');
+    assert.equal(warmLcps.length, 3, `${pathName}: every warm sample should report LCP`);
     warmTiming[pathName] = {
       median: median(warmRowsForPath.map(row => row.forecastReadyMs)),
       min: Math.min(...warmRowsForPath.map(row => row.forecastReadyMs)),
-      max: Math.max(...warmRowsForPath.map(row => row.forecastReadyMs))
+      max: Math.max(...warmRowsForPath.map(row => row.forecastReadyMs)),
+      lcpMedian: median(warmLcps), lcpMin: Math.min(...warmLcps), lcpMax: Math.max(...warmLcps)
     };
     assert.ok(warmTiming[pathName].median <= 5000, `${pathName}: warm forecast-ready timing budget`);
+    assert.ok(warmTiming[pathName].lcpMedian <= 5000, `${pathName}: warm LCP timing budget`);
   }
   assert.deepEqual(summary.root, summary.subpath, 'root and repository-subpath budgets should match');
   for (const row of optionalEducation) {
@@ -1800,3 +1825,4 @@ test('performance baseline: cold root/subpath budgets and explicit education-blo
   }
   t.diagnostic(`performance baseline ${JSON.stringify({ browser: await browser.version(), cold: summary, warm: warmSummary, timing, warmTiming, optionalEducation })}`);
 });
+
