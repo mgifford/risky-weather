@@ -443,6 +443,8 @@ const I18n = (() => {
             "update.ready": "A new version of Risky Weather is ready. Reload when convenient.",
             "update.reload": "Reload to update",
 
+            "battle.referenceCaveat": "Reference data may share an ECMWF origin with the ECMWF forecast in both default model pairs, so \u201ccloser\u201d counts may favour ECMWF. The effect is not measured; these are not neutral rankings.",
+
         },
         fr: {
             // Messages d'état
@@ -876,6 +878,8 @@ const I18n = (() => {
 
             "update.ready": "Une nouvelle version de Risky Weather est pr\u00eate. Rechargez quand vous le souhaitez.",
             "update.reload": "Recharger pour mettre \u00e0 jour",
+
+            "battle.referenceCaveat": "Les donn\u00e9es de r\u00e9f\u00e9rence peuvent partager une origine ECMWF avec la pr\u00e9vision ECMWF des deux paires de mod\u00e8les par d\u00e9faut; les d\u00e9comptes \u00ab plus proche \u00bb peuvent donc l\u2019avantager. L\u2019ampleur n\u2019est pas mesur\u00e9e; ce ne sont pas des classements neutres.",
 
         }
     };

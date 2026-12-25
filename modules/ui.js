@@ -1543,6 +1543,11 @@ const UI = (() => {
                     return;
                 }
 
+                wrap.appendChild(makeElement('p', {
+                    className: 'verification-reference-caveat',
+                    text: I18n.t('battle.referenceCaveat')
+                }));
+
                 const contextPair = context && Array.isArray(context.modelIds)
                     ? context.modelIds.slice().sort() : null;
                 const inContext = group => !context || !contextPair ||
