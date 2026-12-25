@@ -262,7 +262,7 @@ const I18n = (() => {
             "projection.days": "days",
             "projection.disclaimer": "These are climate model projections over 30-year periods. They are not forecasts for a specific date. The range is the spread across model runs, not a probability or confidence interval. The reviewed source does not support global warming level labels, scenario comparison or calibrated probabilities.",
             "projection.source": "Source: Open-Meteo Climate API, seven downscaled CMIP6 HighResMIP models. Read the methodology (opens Markdown).",
-            "projection.coverageNote": "Coverage shows the share of expected calendar days with a valid value.",
+            "projection.coverageNote": "Coverage is the share of expected calendar days with a valid value. Threshold counts and precipitation totals require 100% coverage in both periods. Mean temperature changes are shown only when both periods have at least 90% coverage and the same coverage share.",
             "projection.ready": "Projection loaded with {0} comparable models.",
             "projection.modelsLabel": "Models (choose up to 3)",
             "projection.modelsHelp": "Choose up to 3 models. A 7-model, 30-year request measured 549.4 weighted API calls against a 600-per-minute limit, so this page does not request all seven.",
@@ -444,6 +444,8 @@ const I18n = (() => {
             "update.reload": "Reload to update",
 
             "battle.referenceCaveat": "Reference data is ERA5 reanalysis, an ECMWF product. The ECMWF forecast is in both default model pairs, so \u201ccloser\u201d counts may favour ECMWF. The effect is not measured; these are not neutral rankings.",
+
+            "projection.incomparableCoverage": "Not compared: coverage differs",
 
         },
         fr: {
@@ -698,7 +700,7 @@ const I18n = (() => {
             "projection.days": "jours",
             "projection.disclaimer": "Ce sont des projections de mod\u00e8les climatiques sur des p\u00e9riodes de 30 ans. Elles ne sont pas des pr\u00e9visions pour une date pr\u00e9cise. La plage est l\u2019\u00e9tendue entre les ex\u00e9cutions de mod\u00e8les, pas une probabilit\u00e9 ni un intervalle de confiance. La source examin\u00e9e ne permet pas des \u00e9tiquettes de niveau de r\u00e9chauffement mondial, la comparaison de sc\u00e9narios ou des probabilit\u00e9s calibr\u00e9es.",
             "projection.source": "Source : API Climate d\u2019Open-Meteo, sept mod\u00e8les CMIP6 HighResMIP r\u00e9gionalis\u00e9s. Lire la m\u00e9thodologie (ouvre un fichier Markdown).",
-            "projection.coverageNote": "La couverture indique la part des jours calendaires pr\u00e9vus qui ont une valeur valide.",
+            "projection.coverageNote": "La couverture indique la part des jours calendaires pr\u00e9vus qui ont une valeur valide. Les comptages de seuil et les totaux de pr\u00e9cipitations exigent une couverture de 100 % dans les deux p\u00e9riodes. Un changement de temp\u00e9rature moyenne n\u2019est affich\u00e9 que si les deux p\u00e9riodes ont une couverture d\u2019au moins 90 % et la m\u00eame part de couverture.",
             "projection.ready": "Projection charg\u00e9e avec {0} mod\u00e8les comparables.",
             "projection.modelsLabel": "Mod\u00e8les (choisissez-en jusqu\u2019\u00e0 3)",
             "projection.modelsHelp": "Choisissez jusqu\u2019\u00e0 3 mod\u00e8les. Une requ\u00eate de 30 ans avec 7 mod\u00e8les a mesur\u00e9 549,4 appels API pond\u00e9r\u00e9s sur une limite de 600 par minute; cette page ne demande donc pas les sept.",
@@ -880,6 +882,8 @@ const I18n = (() => {
             "update.reload": "Recharger pour mettre \u00e0 jour",
 
             "battle.referenceCaveat": "Les donn\u00e9es de r\u00e9f\u00e9rence sont la r\u00e9analyse ERA5, un produit ECMWF. La pr\u00e9vision ECMWF figure dans les deux paires de mod\u00e8les par d\u00e9faut; les d\u00e9comptes \u00ab plus proche \u00bb peuvent donc l\u2019avantager. L\u2019ampleur n\u2019est pas mesur\u00e9e; ce ne sont pas des classements neutres.",
+
+            "projection.incomparableCoverage": "Non compar\u00e9 : couverture diff\u00e9rente",
 
         }
     };

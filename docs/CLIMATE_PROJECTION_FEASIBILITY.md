@@ -113,9 +113,12 @@ difference conversion (°F delta × 1.8, no +32) and canonical storage remains
 otherwise document their removal. Seasons are calendar-based for the location's
 hemisphere, and December-February must state whether December belongs to the
 labelled year. Missing days are reported and excluded only under a documented
-completeness rule; they are never zero. For example, require at least 90% valid
-days in each period and show the count, rejecting a seasonal summary if its
-coverage is insufficient.
+completeness rule; they are never zero. Mean temperature requires at least 90%
+coverage in each period. Threshold counts and precipitation totals require
+complete coverage of the expected calendar days. A mean-temperature change is
+compared only when both periods have the same coverage share; otherwise the UI
+shows "Not compared: coverage differs" and no change is averaged. Coverage for
+both periods remains visible.
 
 ### Not supported from this source
 
@@ -213,9 +216,11 @@ the weather page. It exports:
 - metric specs for mean daily temperature (`temperature_2m_mean`), hot days
   (`temperature_2m_max > 30°C`), warm nights (`temperature_2m_min > 20°C`) and
   total precipitation (`precipitation_sum`, mm);
-- `summarizePeriod` with 90% day coverage per period, valid-day counts,
-  explicit `unavailable` / `insufficient-coverage` / `incompatible-unit`
-  statuses, annual and seasonal breakdowns, canonical units and a 90% coverage gate;
+- `summarizePeriod` with valid-day and coverage counts, explicit
+  `unavailable` / `insufficient-coverage` / `incompatible-unit` statuses,
+  annual and seasonal breakdowns and canonical units. Mean temperature uses a
+  90% coverage gate; threshold counts and precipitation totals require complete
+  expected coverage;
 - `comparePeriods`, which subtracts same-model baseline from future values,
   and `summarizeChanges`, which reports model count, median, minimum and
   maximum change. It never labels this range as a confidence interval or
@@ -247,8 +252,9 @@ This implementation still has no climate UI and no summary cache. No climate
 request is made on the normal weather page. `tests/climate_projections.test.js`
 covers means, threshold counts, sums, leap days, missingness, unit errors,
 model-suffix isolation, zero baseline, canonical deltas (2°C = 3.6°F), model
-range/median, seasonal boundary coverage, hemisphere seasons and capability
-flags. `tests/climate_api.test.js` covers URL construction, boundary months,
+range/median, seasonal boundary coverage, hemisphere seasons, complete-coverage
+requirements for counts/sums, equal-coverage requirements for mean changes and
+capability flags. `tests/climate_api.test.js` covers URL construction, boundary months,
 invalid/unsupported requests, mocked success/error/abort behavior and the
 no-fetch-on-validation guarantee.
 
