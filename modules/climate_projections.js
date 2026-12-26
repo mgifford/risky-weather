@@ -181,6 +181,29 @@ const ClimateProjections = (() => {
         return seasonal;
     }
 
+    function validateDates(dates, window) {
+        const seen = new Set();
+        for (let index = 0; index < dates.length; index++) {
+            const date = dates[index];
+            if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+                return { reason: 'invalid-date-format', index, date };
+            }
+            const [year, month, day] = date.split('-').map(Number);
+            const parsed = new Date(Date.UTC(year, month - 1, day));
+            if (parsed.getUTCFullYear() !== year || parsed.getUTCMonth() !== month - 1 || parsed.getUTCDate() !== day) {
+                return { reason: 'invalid-calendar-date', index, date };
+            }
+            const inWindow = year >= window.startYear && year <= window.endYear;
+            const seasonalBoundary = year === window.startYear - 1 && month === 12;
+            if (!inWindow && !seasonalBoundary) {
+                return { reason: 'out-of-window-date', index, date };
+            }
+            if (seen.has(date)) return { reason: 'duplicate-date', index, date };
+            seen.add(date);
+        }
+        return null;
+    }
+
     /**
      * Summarize all supported metrics for one model over one named window.
      * Mean temperature requires at least 90% coverage; counts and sums require
@@ -191,10 +214,19 @@ const ClimateProjections = (() => {
         const window = options.window || BASELINE;
         const metrics = {};
         const dates = response && response.daily && Array.isArray(response.daily.time) ? response.daily.time : [];
+        const dateProblem = validateDates(dates, window);
         for (const [key, spec] of Object.entries(METRICS)) {
             const series = getSeries(response, options.modelId, spec);
             if (series.status !== 'ok') {
                 metrics[key] = { ...series, value: null, label: spec.label, unit: spec.changeUnit };
+                continue;
+            }
+            if (dateProblem) {
+                metrics[key] = {
+                    status: 'invalid-dates', reason: dateProblem.reason, value: null,
+                    label: spec.label, unit: spec.changeUnit, field: spec.field,
+                    threshold: spec.threshold, operator: spec.operator, annual: [], seasonal: {}
+                };
                 continue;
             }
             const inWindow = [];
@@ -215,7 +247,7 @@ const ClimateProjections = (() => {
             };
         }
         return {
-            status: 'ok',
+            status: dateProblem ? 'invalid-dates' : 'ok',
             version: VERSION,
             modelId: options.modelId,
             latitude: options.latitude,
@@ -236,12 +268,13 @@ const ClimateProjections = (() => {
             const b = future.metrics[key];
             const bothPresent = a.status === 'ok' && b.status === 'ok';
             const comparableCoverage = bothPresent && Math.abs(a.coverage - b.coverage) < 1e-9;
+            const invalidDates = a.status === 'invalid-dates' || b.status === 'invalid-dates';
             metrics[key] = {
                 unit: METRICS[key].changeUnit,
                 baseline: a,
                 future: b,
                 change: comparableCoverage ? b.value - a.value : null,
-                status: comparableCoverage ? 'ok' : (bothPresent ? 'incomparable-coverage' : 'unavailable')
+                status: comparableCoverage ? 'ok' : (bothPresent ? 'incomparable-coverage' : (invalidDates ? 'invalid-dates' : 'unavailable'))
             };
         }
         return {
@@ -303,6 +336,7 @@ const ClimateProjections = (() => {
         isLeapYear,
         daysInYear,
         expectedDays,
+        validateDates,
         seasonForDate,
         summarizePeriod,
         comparePeriods,

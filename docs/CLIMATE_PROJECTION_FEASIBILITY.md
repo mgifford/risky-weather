@@ -120,6 +120,13 @@ compared only when both periods have the same coverage share; otherwise the UI
 shows "Not compared: coverage differs" and no change is averaged. Coverage for
 both periods remains visible.
 
+Daily dates are validated before aggregation: each must be a real calendar date
+in ISO form, unique, and inside the requested years. December of the previous
+year is allowed only as the documented seasonal boundary. Duplicate, malformed,
+invalid-calendar or out-of-window dates mark every metric `invalid-dates` with
+a specific reason and a null value; they are not silently filtered or counted
+twice. Series-length mismatches remain `series-length-mismatch`.
+
 ### Not supported from this source
 
 - **Global warming levels.** The API has no global mean temperature field
@@ -253,8 +260,8 @@ request is made on the normal weather page. `tests/climate_projections.test.js`
 covers means, threshold counts, sums, leap days, missingness, unit errors,
 model-suffix isolation, zero baseline, canonical deltas (2°C = 3.6°F), model
 range/median, seasonal boundary coverage, hemisphere seasons, complete-coverage
-requirements for counts/sums, equal-coverage requirements for mean changes and
-capability flags. `tests/climate_api.test.js` covers URL construction, boundary months,
+requirements for counts/sums, equal-coverage requirements for mean changes,
+date-format/calendar/uniqueness/window validation and capability flags. `tests/climate_api.test.js` covers URL construction, boundary months,
 invalid/unsupported requests, mocked success/error/abort behavior and the
 no-fetch-on-validation guarantee.
 
