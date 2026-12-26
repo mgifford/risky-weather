@@ -195,3 +195,47 @@ test('seasonal summaries use meteorological seasons and include the December bou
   assert.equal(seasonal.autumn.value, 30);
   assert.equal(summary.metrics.meanTemperature.annual[0].expectedDays, 366);
 });
+
+test('threshold counts and precipitation sums are suppressed when one period is only partially covered', () => {
+  const { CP } = setup();
+  const baseline = responseFor(2000, 'MPI_ESM1_2_XR', { max: 20, precip: 1 });
+  const future = responseFor(2001, 'MPI_ESM1_2_XR', { max: 20, precip: 1 });
+  for (const field of ['temperature_2m_max', 'precipitation_sum']) {
+    for (let i = 0; i < 20; i++) future.daily[`${field}_MPI_ESM1_2_XR`][i] = null;
+  }
+  const result = CP.comparePeriods(baseline, future, {
+    modelId: 'MPI_ESM1_2_XR', latitude: 45,
+    baselineWindow: { startYear: 2000, endYear: 2000 }, futureWindow: { startYear: 2001, endYear: 2001 }
+  });
+  assert.equal(result.future.metrics.hotDays.coverage > 0.9, true, 'fixture stays above the old 90% threshold');
+  assert.equal(result.future.metrics.hotDays.status, 'insufficient-coverage');
+  assert.equal(result.future.metrics.precipitationTotal.status, 'insufficient-coverage');
+  assert.equal(result.metrics.hotDays.change, null);
+  assert.equal(result.metrics.precipitationTotal.change, null);
+});
+
+test('mean-temperature changes require matching coverage shares', () => {
+  const { CP } = setup();
+  const baseline = responseFor(2000, 'MPI_ESM1_2_XR', { mean: 10 });
+  const future = responseFor(2001, 'MPI_ESM1_2_XR', { mean: 12 });
+  for (let i = 0; i < 20; i++) future.daily.temperature_2m_mean_MPI_ESM1_2_XR[i] = null;
+  const windows = {
+    modelId: 'MPI_ESM1_2_XR', latitude: 45,
+    baselineWindow: { startYear: 2000, endYear: 2000 }, futureWindow: { startYear: 2001, endYear: 2001 }
+  };
+  const result = CP.comparePeriods(baseline, future, windows);
+  assert.equal(result.baseline.metrics.meanTemperature.status, 'ok');
+  assert.equal(result.future.metrics.meanTemperature.status, 'ok');
+  assert.equal(result.metrics.meanTemperature.status, 'incomparable-coverage');
+  assert.equal(result.metrics.meanTemperature.change, null);
+
+  const equallyPartialFuture = responseFor(2002, 'MPI_ESM1_2_XR', { mean: 12 });
+  for (let i = 0; i < 20; i++) equallyPartialFuture.daily.temperature_2m_mean_MPI_ESM1_2_XR[i] = null;
+  const baselineWithSameMissing = responseFor(2001, 'MPI_ESM1_2_XR', { mean: 10 });
+  for (let i = 0; i < 20; i++) baselineWithSameMissing.daily.temperature_2m_mean_MPI_ESM1_2_XR[i] = null;
+  const equal = CP.comparePeriods(baselineWithSameMissing, equallyPartialFuture, {
+    ...windows, baselineWindow: { startYear: 2001, endYear: 2001 }, futureWindow: { startYear: 2002, endYear: 2002 }
+  });
+  assert.equal(equal.metrics.meanTemperature.status, 'ok');
+  assert.equal(equal.metrics.meanTemperature.change, 2);
+});
