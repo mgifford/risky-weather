@@ -60,6 +60,16 @@ const ClimatePage = (() => {
         status.style.color = isError ? 'var(--accent)' : 'var(--subtext)';
     }
 
+    function invalidateActiveRequest() {
+        requestToken++;
+        if (activeController) {
+            activeController.abort();
+            activeController = null;
+        }
+        $('projection-load-button').disabled = false;
+        $('projection-main').removeAttribute('aria-busy');
+    }
+
     function applyTranslations() {
         document.documentElement.lang = I18n.getCurrentLanguage();
         document.title = t('projection.pageTitle');
@@ -99,8 +109,7 @@ const ClimatePage = (() => {
 
     function selectLocation(next, options = {}) {
         selection = next;
-        if (activeController) activeController.abort();
-        requestToken++;
+        invalidateActiveRequest();
         lastResult = null;
         $('projection-results').hidden = true;
         $('projection-table-body').textContent = '';
@@ -285,6 +294,7 @@ const ClimatePage = (() => {
                     setStatus(t('projection.modelsMax'), true);
                     return;
                 }
+                invalidateActiveRequest();
                 lastResult = null;
                 $('projection-results').hidden = true;
                 $('projection-table-body').textContent = '';
@@ -314,15 +324,18 @@ const ClimatePage = (() => {
             setStatus(t('projection.modelsMax'), true);
             return;
         }
-        const cached = readCache(selection, metricKey, modelIds);
+        const requestSelection = { ...selection };
+        const requestModelIds = modelIds.slice();
+        invalidateActiveRequest();
+        const cached = readCache(requestSelection, metricKey, requestModelIds);
         if (cached) {
             lastResult = cached.result;
             renderResult(lastResult);
             setStatus(t('projection.cached', new Date(cached.savedAt).toLocaleString()));
             return;
         }
-        if (activeController) activeController.abort();
-        activeController = new AbortController();
+        const controller = new AbortController();
+        activeController = controller;
         const token = ++requestToken;
         lastResult = null;
         $('projection-results').hidden = true;
@@ -332,33 +345,33 @@ const ClimatePage = (() => {
         setStatus(t('projection.loading'));
         try {
             const baseRequest = {
-                lat: selection.lat, lon: selection.lon, modelIds,
+                lat: requestSelection.lat, lon: requestSelection.lon, modelIds: requestModelIds,
                 fields: [spec.field]
             };
             const baseline = await ClimateAPI.fetchWindow({
                 ...baseRequest, startYear: ClimateProjections.BASELINE.startYear, endYear: ClimateProjections.BASELINE.endYear
-            }, activeController.signal);
+            }, controller.signal);
             if (token !== requestToken) return;
             const future = await ClimateAPI.fetchWindow({
                 ...baseRequest, startYear: ClimateProjections.FUTURE.startYear, endYear: ClimateProjections.FUTURE.endYear
-            }, activeController.signal);
+            }, controller.signal);
             if (token !== requestToken) return;
-            const comparisons = modelIds.map(modelId => ClimateProjections.comparePeriods(
+            const comparisons = requestModelIds.map(modelId => ClimateProjections.comparePeriods(
                 baseline.data, future.data,
-                { modelId, latitude: selection.lat, baselineWindow: ClimateProjections.BASELINE, futureWindow: ClimateProjections.FUTURE }
+                { modelId, latitude: requestSelection.lat, baselineWindow: ClimateProjections.BASELINE, futureWindow: ClimateProjections.FUTURE }
             ));
             const summary = ClimateProjections.summarizeChanges(comparisons);
             lastResult = {
-                metricKey, comparisons, summary, locationName: selection.displayName || selection.name,
+                metricKey, comparisons, summary, locationName: requestSelection.displayName || requestSelection.name,
                 source: {
-                    dataset: 'open-meteo-climate-highresmip', models: modelIds.slice(),
+                    dataset: 'open-meteo-climate-highresmip', models: requestModelIds.slice(),
                     retrievedAt: baseline.meta.retrievedAt || null,
                     providerCost: ((Number.isFinite(baseline.meta.rateLimitCost) ? baseline.meta.rateLimitCost : 0)
                         + (Number.isFinite(future.meta.rateLimitCost) ? future.meta.rateLimitCost : 0)) || null
                 }
             };
             renderResult(lastResult);
-            writeCache(selection, metricKey, modelIds, lastResult);
+            writeCache(requestSelection, metricKey, requestModelIds, lastResult);
             setStatus(t('projection.ready', summary.metrics[metricKey].modelCount));
         } catch (error) {
             if (token !== requestToken) return;
@@ -367,6 +380,7 @@ const ClimatePage = (() => {
             if (token === requestToken) {
                 $('projection-load-button').disabled = false;
                 $('projection-main').removeAttribute('aria-busy');
+                if (activeController === controller) activeController = null;
             }
         }
     }
@@ -396,6 +410,7 @@ const ClimatePage = (() => {
         });
         $('projection-load-button').addEventListener('click', loadProjection);
         $('projection-metric').addEventListener('change', () => {
+            invalidateActiveRequest();
             lastResult = null;
             $('projection-results').hidden = true;
             $('projection-table-body').textContent = '';
