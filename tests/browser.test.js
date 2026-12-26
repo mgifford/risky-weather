@@ -1697,6 +1697,101 @@ test('service worker update fails without a prompt when a core asset is missing,
 
 
 
+
+test('projection selection changes cancel in-flight work, restore controls and never render or cache stale results', async t => {
+  const { server, port } = await startStaticServer();
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); server.close(); });
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await context.newPage();
+  let hold = true;
+  const held = [];
+  const requests = [];
+  const waitFor = async (predicate, message) => {
+    const start = Date.now();
+    while (!(await predicate())) {
+      if (Date.now() - start > 8000) throw new Error(`timed out waiting for ${message}`);
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+  };
+  await installRoutes(page, {
+    climateHandler: (route, requestUrl) => {
+      requests.push(requestUrl.toString());
+      const params = requestUrl.searchParams;
+      const payload = climatePayload(params.get('start_date'), params.get('end_date'), params.get('models'), params.get('daily'));
+      if (!hold) return route.fulfill({ json: payload });
+      return new Promise(resolve => held.push({
+        url: requestUrl.toString(),
+        async release() { try { await route.fulfill({ json: payload }); } catch (error) {} resolve(); }
+      }));
+    }
+  });
+  await page.goto(`http://127.0.0.1:${port}${PREFIX}projections.html?lat=51.5074&lon=-0.1278&city=London&cc=GB`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#projection-load-button');
+  assert.equal(requests.length, 0);
+
+  const controlState = () => page.evaluate(() => ({
+    disabled: document.getElementById('projection-load-button').disabled,
+    busy: document.getElementById('projection-main').getAttribute('aria-busy'),
+    resultsHidden: document.getElementById('projection-results').hidden,
+    status: document.getElementById('projection-status').textContent,
+    cacheKeys: Object.keys(JSON.parse(localStorage.getItem('climate_projection_cache_v1') || '{}')).length
+  }));
+
+  await page.click('#projection-load-button');
+  await waitFor(() => held.length === 1, 'first held baseline request');
+  await page.selectOption('#projection-metric', 'precipitationTotal');
+  let controls = await controlState();
+  assert.equal(controls.disabled, false, 'metric change restores the load button');
+  assert.equal(controls.busy, null, 'metric change clears aria-busy');
+  assert.equal(controls.resultsHidden, true);
+  const requestsBeforeRelease = requests.length;
+  await held[0].release();
+  await page.waitForTimeout(250);
+  assert.equal(requests.length, requestsBeforeRelease, 'cancelled baseline must not start its future request');
+  controls = await controlState();
+  assert.equal(controls.resultsHidden, true, 'cancelled result must not render');
+  assert.equal(controls.cacheKeys, 0, 'cancelled result must not write cache');
+  held.length = 0;
+
+  hold = false;
+  await page.click('#projection-load-button');
+  await page.waitForFunction(() => /median change/.test(document.getElementById('projection-headline').textContent), null, { timeout: 15000 });
+  assert.equal(await page.locator('#projection-table-body tr').count(), 3);
+
+  hold = true;
+  await page.selectOption('#projection-metric', 'hotDays');
+  await page.click('#projection-load-button');
+  await waitFor(() => held.length === 1, 'held request before location change');
+  await page.click('#projection-example-button');
+  controls = await controlState();
+  assert.equal(controls.disabled, false, 'location change restores the load button');
+  assert.equal(controls.busy, null, 'location change clears aria-busy');
+  assert.equal(controls.resultsHidden, true);
+  await held[0].release();
+  await page.waitForTimeout(250);
+  controls = await controlState();
+  assert.equal(controls.resultsHidden, true, 'old-location result must not render');
+  held.length = 0;
+
+  await page.selectOption('#projection-metric', 'warmNights');
+  const beforeModelRequest = requests.length;
+  await page.click('#projection-load-button');
+  await waitFor(() => held.length === 1, 'held baseline before model change');
+  await held[0].release();
+  await waitFor(() => held.length === 2, 'future request before model change');
+  await page.locator('input[name="projection-model"]').first().uncheck();
+  controls = await controlState();
+  assert.equal(controls.disabled, false, 'model change restores the load button');
+  assert.equal(controls.busy, null, 'model change clears aria-busy');
+  assert.equal(controls.resultsHidden, true);
+  await held[1].release();
+  await page.waitForTimeout(250);
+  controls = await controlState();
+  assert.equal(controls.resultsHidden, true, 'old-model result must not render');
+  assert.equal(requests.length, beforeModelRequest + 2, 'no extra request after model invalidation');
+});
+
 test('performance baseline: cold root/subpath budgets and explicit education-block delta', async t => {
   const servers = [
     { name: 'subpath', prefix: PREFIX, server: await startStaticServer(ROOT, PREFIX) },

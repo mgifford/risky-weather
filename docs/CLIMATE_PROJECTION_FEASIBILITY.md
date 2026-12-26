@@ -251,12 +251,10 @@ coordinates, whole-year bounds, the seven-model allowlist and four daily
 fields; rejects unsupported warming-level/scenario modes; fixes timezone, °C
 and mm; adds the previous December for a complete first season; uses a 30
 second timeout and an external abort signal; and returns the provider's
-`x-ratelimit-cost` header when present. It does not call `fetch` unless a
-caller explicitly invokes `fetchWindow`, and no page code imports or calls it.
-The adapter has no summary cache yet and is not wired to any UI.
-
-This implementation still has no climate UI and no summary cache. No climate
-request is made on the normal weather page. `tests/climate_projections.test.js`
+`x-ratelimit-cost` header when present. It only calls `fetch` when
+`projections.html`'s controller invokes `fetchWindow` after an explicit load.
+The page controller owns a bounded 30-day summary cache; no climate request is
+made on the normal weather page. `tests/climate_projections.test.js`
 covers means, threshold counts, sums, leap days, missingness, unit errors,
 model-suffix isolation, zero baseline, canonical deltas (2°C = 3.6°F), model
 range/median, seasonal boundary coverage, hemisphere seasons, complete-coverage
@@ -283,8 +281,16 @@ labelling, no probability claim and no user-editable custom periods. The
 measured request budget is in docs/PROVIDER_CONTRACT.md. A 30-day local summary
 cache covers repeat clicks and reloads, and reset clears it. Tests cover
 explicit loading, both climate requests, the three default model rows,
-chart/table equivalence, unit switching, cache reuse and an axe scan. The
-default weather page only adds a link to this page.
+chart/table equivalence, unit switching, cache reuse, an axe scan and delayed
+requests that change metric, location or models mid-flight. The default
+weather page only adds a link to this page.
+
+Changing location, metric or a valid model selection invalidates any active
+projection request: it cancels the controller, advances the request token,
+clears the visible result, restores the load button and removes `aria-busy`.
+A superseded baseline cannot continue to its future request, render a result or
+write the summary cache. Each load snapshots its location, metric, models and
+window context before awaiting; language and unit changes only re-render.
 
 ## Sources
 
