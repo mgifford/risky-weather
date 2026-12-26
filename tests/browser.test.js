@@ -1179,6 +1179,33 @@ test('projections page: explicit load, three-model table/chart, cache, unit swit
   assert.equal(climateRequests.length, 2, 'cached summary must survive reload');
   assert.equal(await page.locator('#projection-table-body tr').count(), 3);
 
+  await page.evaluate(() => {
+    const all = JSON.parse(localStorage.getItem('climate_projection_cache_v1') || '{}');
+    for (const record of Object.values(all)) {
+      record.schemaVersion = 1;
+      record.savedAt = new Date().toISOString();
+    }
+    for (const [key, record] of Object.entries(all)) {
+      const parts = key.split('|');
+      parts[1] = '1';
+      all[parts.join('|')] = record;
+    }
+    localStorage.setItem('climate_projection_cache_v1', JSON.stringify(all));
+  });
+  await page.click('#projection-load-button');
+  const refetchDeadline = Date.now() + 10000;
+  while (climateRequests.length < 4 && Date.now() < refetchDeadline) {
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.equal(climateRequests.length, 4, 'legacy schema-1 summary must not be reused after the calculation fix');
+  await page.waitForFunction(() => !document.getElementById('projection-load-button').disabled, null, { timeout: 5000 });
+  const cacheAfterFix = await page.evaluate(() => {
+    const all = JSON.parse(localStorage.getItem('climate_projection_cache_v1') || '{}');
+    return { keys: Object.keys(all), schemas: Object.values(all).map(record => record.schemaVersion) };
+  });
+  assert.ok(cacheAfterFix.keys.every(key => key.includes('|2|')), 'cache identity includes calculation version 2');
+  assert.ok(cacheAfterFix.schemas.every(version => version === 2), 'new summary uses cache schema 2');
+
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa'])
     .analyze();

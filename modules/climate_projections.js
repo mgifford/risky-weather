@@ -7,7 +7,7 @@
  */
 
 const ClimateProjections = (() => {
-    const VERSION = 1;
+    const VERSION = 2;
     const MIN_COVERAGE = 0.9;
     const BASELINE = Object.freeze({ startYear: 1981, endYear: 2010, label: '1981–2010' });
     const FUTURE = Object.freeze({ startYear: 2011, endYear: 2040, label: '2011–2040' });
