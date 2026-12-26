@@ -239,3 +239,25 @@ test('mean-temperature changes require matching coverage shares', () => {
   assert.equal(equal.metrics.meanTemperature.status, 'ok');
   assert.equal(equal.metrics.meanTemperature.change, 2);
 });
+
+test('duplicate, malformed, invalid-calendar and out-of-window dates invalidate projection summaries', () => {
+  const { CP } = setup();
+  const cases = [
+    ['duplicate-date', (response) => { response.daily.time[5] = response.daily.time[4]; }],
+    ['invalid-date-format', (response) => { response.daily.time[0] = '2020-1-1'; }],
+    ['invalid-calendar-date', (response) => { response.daily.time[0] = '2021-02-29'; }],
+    ['out-of-window-date', (response) => { response.daily.time[0] = '2018-12-31'; }]
+  ];
+  for (const [reason, corrupt] of cases) {
+    const response = responseFor(2020, 'MPI_ESM1_2_XR');
+    corrupt(response);
+    const summary = CP.summarizePeriod(response, {
+      modelId: 'MPI_ESM1_2_XR', latitude: 45, window: { startYear: 2020, endYear: 2020 }
+    });
+    for (const metric of Object.values(summary.metrics)) {
+      assert.equal(metric.status, 'invalid-dates', reason);
+      assert.equal(metric.reason, reason);
+      assert.equal(metric.value, null);
+    }
+  }
+});
