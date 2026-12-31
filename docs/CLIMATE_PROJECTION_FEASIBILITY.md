@@ -292,6 +292,12 @@ A superseded baseline cannot continue to its future request, render a result or
 write the summary cache. Each load snapshots its location, metric, models and
 window context before awaiting; language and unit changes only re-render.
 
+The summary cache now uses calculation `VERSION` 2 and cache schema 2 to
+invalidate summaries produced before the coverage and date-validation
+corrections. Cache keys identify the calculation version; records with an
+older schema are ignored and pruned on the next write. The existing 30-day TTL
+and four-entry limit remain.
+
 ## Sources
 
 - [Open-Meteo Climate API documentation](https://open-meteo.com/en/docs/climate-api), accessed 2026-12-21.

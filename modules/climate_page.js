@@ -13,7 +13,7 @@ const ClimatePage = (() => {
     const $ = id => document.getElementById(id);
     const t = (key, ...args) => I18n.t(key, ...args);
     const CACHE_KEY = 'climate_projection_cache_v1';
-    const CACHE_SCHEMA = 1;
+    const CACHE_SCHEMA = 2;
     const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
     const CACHE_LIMIT = 4;
     const MODEL_LIMIT = 3;
@@ -42,6 +42,9 @@ const ClimatePage = (() => {
         try {
             const all = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}');
             if (!all || typeof all !== 'object' || Array.isArray(all)) throw new Error('Invalid cache');
+            for (const [key, record] of Object.entries(all)) {
+                if (!record || record.schemaVersion !== CACHE_SCHEMA) delete all[key];
+            }
             all[cacheKey(selection, metricKey, modelIds)] = {
                 schemaVersion: CACHE_SCHEMA, dataset: 'open-meteo-climate-highresmip',
                 savedAt: new Date().toISOString(), result
